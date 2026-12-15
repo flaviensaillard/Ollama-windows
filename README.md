@@ -150,6 +150,8 @@ Le modèle doit être assez petit pour tenir dans la VRAM (ou, en secours, dans 
 
 | VRAM indicative | Modèle | Taille | Usage |
 |---|---|---|---|
+| 4 Go | `gemma3:4b` | ~3 Go | Reste entièrement sur le GPU avec de la place pour le contexte ; raisonnement plus limité. |
+| 4–8 Go | `qwen2.5:7b` | ~4,1 Go | Le plus gros modèle confortable ; il charge en grande partie sur le GPU et le reste en RAM. |
 | 8–12 Go | `qwen3.5:9b` | ~6,6 Go | Bon compromis généraliste ; outils et génération de scripts ; point de départ recommandé. |
 | 12–16 Go | `gpt-oss:20b` | ~14 Go | Raisonnement et appels d'outils solides ; à essayer si 16 Go libres. |
 | 16–24 Go | `devstral-small-2` | ~15 Go | Codage/agents, licence Apache 2.0 ; bon choix si vous voulez un modèle dédié au code. |
@@ -161,6 +163,7 @@ Quelques repères :
 
 > « Gratuit » signifie ici sans frais d'API : le modèle est téléchargé et exécuté localement. Les licences des modèles ouverts peuvent comporter des conditions (usage commercial, redistribution) : vérifiez la fiche du modèle et les règles de votre entreprise avant une diffusion interne.
 
+- **4 Go de VRAM** : restez sur un 4–7 B. Au-delà, Ollama bascule une partie du modèle en RAM : cela fonctionne, mais le débit chute fortement et l'agent devient pénible en conversation.
 - **8 Go de VRAM** : restez sur un 7–9 B ; un modèle plus gros passera en RAM et sera beaucoup plus lent.
 - **16 Go** : un 9–14 B confortable ; commencez par `qwen3.5:9b`, puis essayez `gpt-oss:20b` ou `devstral-small-2`.
 - **24 Go** : `qwen3.8:27b` ou `qwen3-coder:30b` ; c'est le seuil où le modèle reste majoritairement sur GPU avec un contexte raisonnable.
@@ -182,7 +185,7 @@ Ollama utilise par défaut un contexte de 4 096 tokens sous 24 Go de VRAM, 32 76
 python run.py --model qwen3.5:9b --num-ctx 16384
 ```
 
-Un contexte de 32 000–64 000 tokens peut consommer plusieurs gigaoctets supplémentaires de VRAM. Si le modèle commence à être partiellement exécuté sur CPU, réduisez le contexte ou choisissez un modèle plus petit.
+Un contexte de 32 000–64 000 tokens peut consommer plusieurs gigaoctets supplémentaires de VRAM. Si le modèle commence à être partiellement exécuté sur CPU, réduisez le contexte ou choisissez un modèle plus petit. Sur une carte de 4 Go, partez par exemple de `--num-ctx 8192` : le contexte par défaut de l'agent (32 768 tokens) n'y tiendrait pas.
 
 ## 3. L'agent
 
