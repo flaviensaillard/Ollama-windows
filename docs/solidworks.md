@@ -37,6 +37,7 @@ L'ouverture est donc **en lecture seule**. C'est un choix de sécurité : l'agen
 
 `sw_inspect_document` utilise `IMassProperty` via `CreateMassProperty()` :
 
+- la création est tentée d'abord sur `IModelDocExtension` (`document.Extension`), puis en repli sur `IModelDoc2` (`document.CreateMassProperty()`), car certaines versions n'exposent l'une des deux ;
 - `UseSystemUnits = True` demande les unités MKS (m, kg, m², kg·m²) ;
 - `Volume`, `SurfaceArea`, `Mass`, `Density` et `CenterOfMass` sont lus ;
 - `PrincipleMomentsOfInertia` fournit les trois moments principaux.
@@ -49,6 +50,7 @@ Points de vigilance :
 - **Composants légers.** Pour un assemblage, les composants en mode léger ou non chargés peuvent ne pas contribuer à la masse. L'outil signale ce risque ; résolvez les composants légers dans SolidWorks si nécessaire.
 - **État non reconstruit.** Si le document contient des modifications non reconstruites, les propriétés de masse peuvent être obsolètes. Reconstruisez la pièce dans SolidWorks avant une mesure critique.
 - **Unité du document.** L'API renvoie des valeurs métriques ; les conversions internes de l'outil évitent de dépendre des unités affichées dans l'interface.
+- **Document de dessin.** Un dessin n'a pas de propriétés de masse : l'outil le refuse explicitement et demande d'activer une pièce ou un assemblage.
 
 ## Export STEP
 
@@ -88,6 +90,7 @@ Le script est affiché avant exécution. La CLI demande une confirmation explici
 - Le pont est **synchrone** : une opération longue (ouverture d'un gros assemblage, export STEP, script) bloque la session de l'agent jusqu'à la fin.
 - Les boîtes de dialogue de SolidWorks (écrasement, reconstruction, erreur) peuvent bloquer l'appel. Fermez les fenêtres de dialogue avant une opération automatisée.
 - Les versions très anciennes de SolidWorks, ou certaines configurations particulières, peuvent ne pas exposer certaines propriétés (`CreateMassProperty`, `SaveAs2`). L'outil renvoie alors une erreur explicite ; les API utilisées sont stables depuis de nombreuses années, mais les comportements précis peuvent varier.
+- En cas d'échec sur les propriétés de masse, le message d'erreur liste les appels tentés (`Extension.CreateMassProperty`, puis `document.CreateMassProperty`) avec l'erreur COM sous-jacente. Le même diagnostic est disponible via `sw_status`, qui renvoie `capabilities.mass_properties` et le type du document actif.
 - Le pont ne fait pas de sauvegarde automatique. C'est à l'utilisateur de sauvegarder avant une modification.
 
 ## Checklist de première utilisation

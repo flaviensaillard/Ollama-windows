@@ -291,6 +291,51 @@ class SolidWorksBridge:
             )
         return document
 
+    @staticmethod
+    def _create_mass_property(document: Any) -> Any:
+        """Crée l'objet IMassProperty d'un document, avec repli et diagnostic.
+
+        L'API le prévoit sur ``IModelDocExtension``. Selon la version de
+        SolidWorks et la façon dont pywin32 expose le typelib, la méthode peut
+        manquer ou refuser le document (dessin, document sans corps solides) ;
+        plusieurs exemples de l'API l'appellent aussi directement sur
+        ``IModelDoc2``. On essaie donc les deux, puis on signale l'erreur réelle
+        plutôt qu'un message générique — les causes étant trop variées pour être
+        anticipées (dessin actif, interface absente du typelib, corps vides).
+        """
+        errors: List[str] = []
+
+        try:
+            extension = document.Extension
+        except Exception as exc:  # pragma: no cover - dépend de la version
+            extension = None
+            errors.append(f"document.Extension : {type(exc).__name__}: {exc}")
+
+        if extension is not None:
+            try:
+                mass_property = extension.CreateMassProperty()
+            except Exception as exc:
+                errors.append(
+                    f"Extension.CreateMassProperty : {type(exc).__name__}: {exc}"
+                )
+            else:
+                if mass_property is not None:
+                    return mass_property
+
+        try:
+            mass_property = document.CreateMassProperty()
+        except Exception as exc:
+            errors.append(f"document.CreateMassProperty : {type(exc).__name__}: {exc}")
+        else:
+            if mass_property is not None:
+                return mass_property
+
+        detail = " | ".join(errors) if errors else "aucune méthode exploitable"
+        raise SolidWorksError(
+            "Impossible de créer l'objet de masse (IMassProperty) pour ce "
+            f"document. Détails : {detail}"
+        )
+
     def inspect_document(
         self,
         document: Optional[str] = None,
@@ -304,14 +349,18 @@ class SolidWorksBridge:
         if doc is None:
             raise SolidWorksError("Document introuvable.")
 
-        extension = doc.Extension
         try:
-            mass_property = extension.CreateMassProperty()
-        except Exception as exc:
+            document_kind = int(doc.GetType())
+        except Exception:
+            document_kind = None
+        if document_kind == 3:
             raise SolidWorksError(
-                "Cette version de SolidWorks n'expose pas IMassProperty "
-                "(CreateMassProperty)."
-            ) from exc
+                "Le document actif est un dessin (swDocDRAWING) : les propriétés "
+                "de masse ne s'y appliquent pas. Activez une pièce ou un "
+                "assemblage, puis relancez la demande."
+            )
+
+        mass_property = self._create_mass_property(doc)
 
         if mass_property is None:
             raise SolidWorksError("SolidWorks n'a renvoyé aucun objet de masse.")
@@ -561,11 +610,16 @@ class SolidWorksBridge:
             "run_script": hasattr(app, "RunScript"),
         }
         active = self._active_document(app)
+        active_type = None
         if active is not None:
+            try:
+                active_type = int(active.GetType())
+            except Exception:
+                active_type = None
             try:
                 capabilities["mass_properties"] = hasattr(
                     active.Extension, "CreateMassProperty"
-                )
+                ) or hasattr(active, "CreateMassProperty")
                 capabilities["step_export"] = hasattr(active.Extension, "SaveAs2")
             except Exception:
                 capabilities["mass_properties"] = None
@@ -585,6 +639,7 @@ class SolidWorksBridge:
             "revision": revision,
             "visible": visible,
             "open_document_count": len(self.list_documents()),
+            "active_document_type": active_type,
             "capabilities": capabilities,
         }
 

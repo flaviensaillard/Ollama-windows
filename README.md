@@ -250,6 +250,7 @@ Le modèle ne doit pas remplacer vos calculs : demandez-lui explicitement les hy
 | HTTP 400 avec mention « outils » | Le modèle ne prend pas en charge le tool calling. | Choisissez un modèle récent marqué « tools » (`qwen3.5:9b`, `qwen3-coder:30b`, etc.) ; vérifiez avec `ollama show`. |
 | Réponse lente, GPU à 0 % | Modèle trop gros ou contexte trop large. | `ollama ps` ; réduisez le modèle, le contexte, ou fermez d'autres applications. |
 | `pywin32` introuvable | Dépendance Windows absente. | Dans l'environnement virtuel : `pip install -r requirements.txt`. |
+| `Impossible de créer l'objet de masse (IMassProperty)` | Document de dessin actif, ou version n'exposant pas `CreateMassProperty`. | Activez une pièce ou un assemblage (`sw_list_documents`), puis vérifiez `sw_status` : `capabilities.mass_properties` indique si l'API est disponible. |
 | SolidWorks ne se connecte pas | SolidWorks fermé, Python 32 bits, ou droits différents. | Lancez SolidWorks ; utilisez Python 64 bits ; exécutez les deux avec le même niveau d'accès. |
 | `RunScript` refusé | Paramètres de sécurité des macros. | Vérifiez les options de confiance de SolidWorks ; testez un script minimal. |
 | `11434` déjà utilisé | Deux instances Ollama. | Fermez l'instance en double ; `netstat -ano | findstr :11434`. |
