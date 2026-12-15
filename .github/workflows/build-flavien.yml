@@ -31,6 +31,13 @@ jobs:
         # À retirer de ce step quand le correctif sera intégré au fork.
         run: git apply ../fix-gemini-xmeta.patch
 
+      - name: Appliquer le correctif thought_signature (Gemini 3+)
+        working-directory: millwright-src
+        shell: bash
+        # Gemini3 exige la thought_signature réexpédiée sur chaque tool_call
+        # (sinon 400). À retirer de ce step quand le fix sera dans le fork.
+        run: git apply ../fix-gemini-thought-signature.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
