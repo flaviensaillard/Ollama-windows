@@ -1,0 +1,62 @@
+name: 🇫🇷 Build Assistant Solidworks Flavien
+
+on:
+  push:
+    paths:
+      - '.github/workflows/build-flavien.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout du dépôt du workflow
+        uses: actions/checkout@v4
+
+      - name: Checkout Millwright (fork français)
+        uses: actions/checkout@v4
+        with:
+          repository: flaviensaillard/Millwright
+          ref: master
+          path: millwright-src
+
+      - name: Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Installer les dépendances
+        working-directory: millwright-src
+        shell: bash
+        run: npm install --no-audit --no-fund
+
+      - name: Compiler l'installeur (Python embarqué + NSIS)
+        working-directory: millwright-src
+        shell: bash
+        run: npm run dist
+
+      - name: Publier la release GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd millwright-src
+          shopt -s nullglob
+          files=(release/*.exe release/*.zip)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "Aucun artefact trouve dans release/"; ls -la release || true; exit 1
+          fi
+          echo "Artefacts :"; ls -la release/
+          TAG="assistant-flavien-v0.2.134"
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
+              --title "Assistant Solidworks Flavien v0.2.134 (build FR)" \
+              --notes "Build Windows de votre fork Millwright : interface 100% en francais, nom Assistant Solidworks Flavien, moteur complet (Python embarque + pywin32 + Pillow). Installeur NSIS + version portable ZIP. Appliquez-le par-dessus l'installation Millwright existante ou installez proprement."
+          fi
+          gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY" --clobber
+          echo "RELEASE_OK"
