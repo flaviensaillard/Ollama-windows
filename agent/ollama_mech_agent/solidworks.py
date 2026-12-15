@@ -31,6 +31,15 @@ DOCUMENT_TYPES = {
 DOCUMENT_TYPE_NAMES = {1: "part", 2: "assembly", 3: "drawing"}
 
 
+def _member(obj: Any, name: str) -> Any:
+    """Lit un membre COM qui, selon la version, est exposé comme méthode ou
+    comme propriété (GetTitle, GetPathName, GetType varient ainsi)."""
+    value = getattr(obj, name)
+    if callable(value):
+        return value()
+    return value
+
+
 class SolidWorksError(RuntimeError):
     """Erreur générale du pont SolidWorks."""
 
@@ -202,7 +211,7 @@ class SolidWorksBridge:
         active_title = None
         if active is not None:
             try:
-                active_title = str(active.GetTitle())
+                active_title = str(_member(active, "GetTitle"))
             except Exception:
                 active_title = None
 
@@ -213,12 +222,12 @@ class SolidWorksBridge:
             self._enumeration_error = f"{type(exc).__name__}: {exc}"
         while document is not None:
             try:
-                title = str(document.GetTitle())
+                title = str(_member(document, "GetTitle"))
                 documents.append(
                     {
                         "title": title,
-                        "path": str(document.GetPathName() or ""),
-                        "type": DOCUMENT_TYPE_NAMES.get(document.GetType(), "unknown"),
+                        "path": str(_member(document, "GetPathName") or ""),
+                        "type": DOCUMENT_TYPE_NAMES.get(_member(document, "GetType"), "unknown"),
                         "active": title == active_title,
                     }
                 )
@@ -240,8 +249,8 @@ class SolidWorksBridge:
                     documents.append(
                         {
                             "title": active_title,
-                            "path": str(active.GetPathName() or ""),
-                            "type": DOCUMENT_TYPE_NAMES.get(int(active.GetType()), "unknown"),
+                            "path": str(_member(active, "GetPathName") or ""),
+                            "type": DOCUMENT_TYPE_NAMES.get(_member(active, "GetType"), "unknown"),
                             "active": True,
                         }
                     )
@@ -304,7 +313,7 @@ class SolidWorksBridge:
                 active = app.ActiveDoc
             except Exception:
                 active = None
-            if active is not None and str(active.GetTitle()) == title:
+            if active is not None and str(_member(active, "GetTitle")) == title:
                 return active
             raise SolidWorksError(
                 f"Impossible d'activer le document {title!r} : {exc}"
@@ -315,7 +324,7 @@ class SolidWorksBridge:
             raise SolidWorksError(
                 f"Impossible de récupérer le document actif : {exc}"
             ) from exc
-        if active is None or str(active.GetTitle()) != title:
+        if active is None or str(_member(active, "GetTitle")) != title:
             raise SolidWorksError(
                 f"SolidWorks n'a pas activé le document demandé : {title!r}."
             )
@@ -338,7 +347,7 @@ class SolidWorksBridge:
         active = self._active_document(app)
         if active is not None:
             try:
-                active_path = active.GetPathName()
+                active_path = _member(active, "GetPathName")
                 if active_path and os.path.normcase(os.path.abspath(str(active_path))) == os.path.normcase(str(resolved)):
                     return active
             except Exception:
@@ -451,7 +460,7 @@ class SolidWorksBridge:
             raise SolidWorksError("Document introuvable.")
 
         try:
-            document_kind = int(doc.GetType())
+            document_kind = int(_member(doc, "GetType"))
         except Exception:
             document_kind = None
         if document_kind == 3:
@@ -512,7 +521,7 @@ class SolidWorksBridge:
         components: Dict[str, Any] = {"count": 0, "names": []}
         is_assembly = False
         try:
-            is_assembly = doc.GetType() == 2
+            is_assembly = _member(doc, "GetType") == 2
         except Exception:
             pass
 
@@ -553,9 +562,9 @@ class SolidWorksBridge:
         return {
             "ok": True,
             "document": {
-                "title": str(doc.GetTitle()),
-                "path": str(doc.GetPathName() or ""),
-                "type": DOCUMENT_TYPE_NAMES.get(doc.GetType(), "unknown"),
+                "title": str(_member(doc, "GetTitle")),
+                "path": str(_member(doc, "GetPathName") or ""),
+                "type": DOCUMENT_TYPE_NAMES.get(_member(doc, "GetType"), "unknown"),
             },
             "mass_properties": {
                 "mass_kg": mass_kg,
@@ -602,7 +611,7 @@ class SolidWorksBridge:
         if output_path is None:
             if default_directory is None:
                 raise ValueError("Un répertoire de destination est requis.")
-            title = str(doc.GetTitle()).strip() or "piece"
+            title = str(_member(doc, "GetTitle")).strip() or "piece"
             safe_title = "".join(
                 char if char.isalnum() or char in "-_." else "_" for char in title
             )
@@ -666,7 +675,7 @@ class SolidWorksBridge:
 
     @staticmethod
     def _activate_document(app: Any, doc: Any) -> None:
-        title = str(doc.GetTitle())
+        title = str(_member(doc, "GetTitle"))
         try:
             app.ActivateDoc3(title, False, 0, 0)
         except Exception:
@@ -676,7 +685,7 @@ class SolidWorksBridge:
             active = app.ActiveDoc
         except Exception:
             pass
-        if active is not None and str(active.GetTitle()) != title:
+        if active is not None and str(_member(active, "GetTitle")) != title:
             raise SolidWorksError(
                 f"{title!r} n'est pas le document actif ; SolidWorks exige "
                 "le document actif pour un export neutre."
@@ -734,12 +743,12 @@ class SolidWorksBridge:
         active_title = None
         if active is not None:
             try:
-                active_title = str(active.GetTitle())
+                active_title = str(_member(active, "GetTitle"))
             except Exception:
                 active_title = None
         if active is not None:
             try:
-                active_type = int(active.GetType())
+                active_type = int(_member(active, "GetType"))
             except Exception:
                 active_type = None
             try:

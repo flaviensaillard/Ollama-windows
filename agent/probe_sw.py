@@ -78,21 +78,19 @@ def main() -> int:
         active = None
     if active is not None:
         print("Document actif :")
-        for attr in ("GetType", "CreateMassProperty"):
+        for attr in ("GetType", "GetTitle", "GetPathName"):
             try:
                 value = getattr(active, attr)
             except Exception as exc:  # noqa: BLE001
                 print(f"  {attr:<22} ABSENT ({type(exc).__name__}: {exc})")
-            else:
-                print(f"  {attr:<22} présent ({type(value).__name__})")
-        try:
-            print(f"  GetType()         {active.GetType()}")
-        except Exception as exc:  # noqa: BLE001
-            print(f"  GetType()         EXC {type(exc).__name__}: {exc}")
-        try:
-            print(f"  titre             {active.GetTitle()!r}")
-        except Exception as exc:  # noqa: BLE001
-            print(f"  titre             EXC {type(exc).__name__}: {exc}")
+                continue
+            if callable(value):
+                try:
+                    value = value()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"  {attr:<22} méthode -> EXC {type(exc).__name__}: {exc}")
+                    continue
+            print(f"  {attr:<22} {value!r} ({type(value).__name__})")
         try:
             extension = active.Extension
             print(f"  Extension         présent ({type(extension).__name__})")
