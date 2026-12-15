@@ -38,6 +38,13 @@ jobs:
         # (sinon 400). À retirer de ce step quand le fix sera dans le fork.
         run: git apply ../fix-gemini-thought-signature.patch
 
+      - name: Appliquer la fonctionnalité batch_export
+        working-directory: millwright-src
+        shell: bash
+        # Export en lot STEP/PDF/DXF. À retirer de ce step quand la fonction
+        # sera dans le fork.
+        run: git apply ../feat-batch-export.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
