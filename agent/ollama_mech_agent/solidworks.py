@@ -110,6 +110,14 @@ class SolidWorksBridge:
                     "SolidWorks a répondu, mais sa version n'a pas pu être lue."
                 ) from exc
 
+            # Le proxy par défaut peut pointer sur une instance vide alors que
+            # l'instance utile est ailleurs dans le registre COM. On cherche
+            # alors une instance possédant réellement un document actif.
+            if self._active_document(app) is None:
+                selected = self._find_instance_with_document()
+                if selected is not None:
+                    app = selected
+
             self._app = app
             self._connected = True
             return app
@@ -120,6 +128,44 @@ class SolidWorksBridge:
         with self._lock:
             self._app = None
             self._connected = False
+
+    def _find_instance_with_document(self) -> Any:
+        """Parcourt les objets COM enregistrés pour trouver une instance
+        SolidWorks ayant un document actif.
+
+        Le proxy obtenu par ``GetActiveObject`` n'est pas garanti de pointer sur
+        l'instance qui contient le document affiché : selon l'ordre d'enregistrement,
+        il peut s'agir d'une instance vide. Cette recherche ne fait que lire le
+        registre COM ; en cas d'échec, l'appelant conserve l'instance courante.
+        """
+        try:
+            import pythoncom  # type: ignore
+            import win32com.client  # type: ignore
+        except Exception:  # pragma: no cover - dépend de l'OS
+            return None
+        try:
+            context = pythoncom.CreateBindCtx(0)
+            monikers = pythoncom.GetRunningObjectTable()
+        except Exception:  # pragma: no cover - dépend de l'OS
+            return None
+        for moniker in monikers:
+            try:
+                display = moniker.GetDisplayName(context, None)
+            except Exception:  # pragma: no cover - dépend de l'OS
+                continue
+            if "sldworks" not in str(display).upper():
+                continue
+            try:
+                dispatch = moniker.BindToObject(context, None, pythoncom.IID_IDispatch)
+                candidate = win32com.client.Dispatch(dispatch)
+            except Exception:  # pragma: no cover - dépend de l'OS
+                continue
+            try:
+                if candidate.ActiveDoc is not None:
+                    return candidate
+            except Exception:  # pragma: no cover - dépend de l'OS
+                continue
+        return None
 
     def _require_app(self) -> Any:
         if not self.connected:

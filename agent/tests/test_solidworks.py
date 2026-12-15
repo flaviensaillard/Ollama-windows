@@ -255,3 +255,8 @@ def test_inspect_document_nomme_le_type_en_echec():
     with pytest.raises(sw.SolidWorksError) as excinfo:
         make_bridge(document).inspect_document()
     assert "type pièce" in str(excinfo.value)
+
+
+def test_recherche_d_instance_sans_com_est_sereine():
+    bridge = sw.SolidWorksBridge()
+    assert bridge._find_instance_with_document() is None
