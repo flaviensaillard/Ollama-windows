@@ -24,6 +24,13 @@ jobs:
           ref: master
           path: millwright-src
 
+      - name: Appliquer le correctif compatibilité Gemini (strip x_meta)
+        working-directory: millwright-src
+        shell: bash
+        # x_meta = métadonnée interne que l'API stricte de Google rejette (400).
+        # À retirer de ce step quand le correctif sera intégré au fork.
+        run: git apply ../fix-gemini-xmeta.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:

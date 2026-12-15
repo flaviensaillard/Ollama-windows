@@ -1,0 +1,33 @@
+diff --git a/src/main/llm/anthropic.ts b/src/main/llm/anthropic.ts
+index f15463e..8d7274d 100644
+--- a/src/main/llm/anthropic.ts
++++ b/src/main/llm/anthropic.ts
+@@ -266,7 +266,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
+     return tools.map((t) =>
+       t?.function
+         ? { name: t.function.name, description: t.function.description ?? '', input_schema: t.function.parameters ?? { type: 'object', properties: {} } }
+-        : t,
++        : (({ x_meta, ...rest }: any) => rest)(t),
+     );
+   }
+ 
+diff --git a/src/main/llm/openai.ts b/src/main/llm/openai.ts
+index 4a0e43e..f7f7ea6 100644
+--- a/src/main/llm/openai.ts
++++ b/src/main/llm/openai.ts
+@@ -280,7 +280,14 @@ export class OpenAIAdapter extends BaseLLMAdapter {
+       messages: openAIMessages,
+       ...this.sampling(),
+       ...this.tokenCap(),
+-      tools,
++      // Fix compatibilité Gemini : x_meta est une métadonnée INTERNE (catégorie /
++      // dangerosité / internal) lue par Millwright elle-même — elle ne doit jamais
++      // partir vers le provider. L'API stricte de Google renvoie 400 sur ce champ.
++      tools: tools.map((t) => {
++        if (!t || typeof t !== 'object') return t;
++        const { x_meta, ...rest } = t;
++        return rest;
++      }),
+       tool_choice: 'auto',
+       stream,
+       ...(stream ? { stream_options: { include_usage: true } } : {}),
