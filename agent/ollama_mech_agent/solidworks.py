@@ -277,35 +277,51 @@ class SolidWorksBridge:
             raise IsADirectoryError(f"Le chemin pointe vers un répertoire : {resolved}")
 
         doc_type = self.document_type(resolved)
+        spec = None
+        spec_error = None
         try:
             spec = app.GetOpenDocSpec(str(resolved))
         except Exception as exc:
-            raise SolidWorksError(
-                "Cette version de SolidWorks n'expose pas GetOpenDocSpec(). "
-                "Ouvrez le document manuellement."
-            ) from exc
+            spec_error = f"{type(exc).__name__}: {exc}"
 
-        try:
-            spec.DocumentType = doc_type
-            spec.ReadOnly = True
-            spec.Silent = True
-        except Exception:
-            pass
+        if spec is not None:
+            try:
+                spec.DocumentType = doc_type
+                spec.ReadOnly = True
+                spec.Silent = True
+            except Exception:
+                pass
+            try:
+                document = app.OpenDoc7(spec)
+            except Exception as exc:
+                raise SolidWorksError(
+                    f"Ouverture de {resolved.name} impossible : {exc}"
+                ) from exc
+            if document is None:
+                code = getattr(spec, "Error", None)
+                raise SolidWorksError(
+                    f"Ouverture de {resolved.name} refusée par SolidWorks "
+                    f"(code {code}). Le fichier est peut-être verrouillé ou "
+                    "ouvert dans une autre session."
+                )
+            return document
 
-        document = None
+        # Repli : certaines versions n'exposent pas GetOpenDocSpec(). OpenDoc6
+        # reprend le nom du fichier et les options de lecture seule/silencieux.
         try:
-            document = app.OpenDoc7(spec)
+            app.OpenDoc6(str(resolved), doc_type, 3, _variant_int32(0), _variant_int32(0))
         except Exception as exc:
             raise SolidWorksError(
-                f"Ouverture de {resolved.name} impossible : {exc}"
+                f"Ouverture de {resolved.name} impossible : GetOpenDocSpec "
+                f"indisponible ({spec_error}) et OpenDoc6 a échoué "
+                f"({type(exc).__name__}: {exc}). Ouvrez le document manuellement."
             ) from exc
 
+        document = self._active_document(app)
         if document is None:
-            code = getattr(spec, "Error", None)
             raise SolidWorksError(
-                f"Ouverture de {resolved.name} refusée par SolidWorks "
-                f"(code {code}). Le fichier est peut-être verrouillé ou "
-                "ouvert dans Another session."
+                "OpenDoc6 n'a ouvert aucun document : vérifiez que le fichier "
+                "n'est pas verrouillé par une autre session."
             )
         return document
 
@@ -634,6 +650,7 @@ class SolidWorksBridge:
             "get_open_doc_spec": hasattr(app, "GetOpenDocSpec"),
             "run_script": hasattr(app, "RunScript"),
             "document_enumeration": hasattr(app, "GetFirstDocument"),
+            "open_doc6": hasattr(app, "OpenDoc6"),
         }
         active = self._active_document(app)
         active_type = None

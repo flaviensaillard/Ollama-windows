@@ -190,3 +190,45 @@ def test_status_rend_l_erreur_du_document_actif():
     assert status["active_document_title"] is None
     assert status["active_document_error"] == "AttributeError: ActiveDoc indisponible"
     assert status["open_document_count"] == 0
+
+
+class FakeApplicationOpenDoc6(FakeApplication):
+    def GetOpenDocSpec(self, path):
+        raise AttributeError("SldWorks.Application.GetOpenDocSpec")
+
+    def OpenDoc6(self, path, doc_type, options, errors, warnings):
+        return 0
+
+
+class FakeApplicationNoOpening(FakeApplication):
+    def GetOpenDocSpec(self, path):
+        raise AttributeError("SldWorks.Application.GetOpenDocSpec")
+
+    def OpenDoc6(self, path, doc_type, options, errors, warnings):
+        raise RuntimeError("refus")
+
+
+def test_open_document_replie_sur_open_doc6(tmp_path):
+    path = tmp_path / "Pièce.SLDPRT"
+    path.write_text("")
+    bridge = sw.SolidWorksBridge()
+    bridge._app = FakeApplicationOpenDoc6(FakeDocument(mass=FakeMassProperty()))
+
+    document = bridge.open_document(path)
+
+    assert document is not None
+
+
+def test_open_document_signale_les_deux_echecs(tmp_path):
+    path = tmp_path / "Pièce.SLDPRT"
+    path.write_text("")
+    bridge = sw.SolidWorksBridge()
+    bridge._app = FakeApplicationNoOpening(FakeDocument())
+
+    with pytest.raises(sw.SolidWorksError) as excinfo:
+        bridge.open_document(path)
+
+    message = str(excinfo.value)
+    assert "GetOpenDocSpec" in message
+    assert "OpenDoc6" in message
+    assert "refus" in message

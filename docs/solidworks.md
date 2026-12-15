@@ -52,6 +52,10 @@ Points de vigilance :
 - **Unité du document.** L'API renvoie des valeurs métriques ; les conversions internes de l'outil évitent de dépendre des unités affichées dans l'interface.
 - **Document de dessin.** Un dessin n'a pas de propriétés de masse : l'outil le refuse explicitement et demande d'activer une pièce ou un assemblage.
 
+## Ouverture de documents
+
+`sw_open_document` utilise d'abord `GetOpenDocSpec` puis `OpenDoc7`, en lecture seule. Si la version installée n'expose pas `GetOpenDocSpec` — c'est le cas constaté ici — l'outil se replie sur `OpenDoc6`, qui reprend le chemin et les options de lecture seule/silencieux. Le document est ensuite repris via `ActiveDoc`. Si les deux voies échouent, l'erreur signale les deux causes distinctes.
+
 ## Export STEP
 
 `sw_export_step` utilise `SaveAs2` avec une extension `.step` ou `.stp`. SolidWorks déduit le format de l'extension ; l'export utilise la configuration active et l'état de chargement courant.
