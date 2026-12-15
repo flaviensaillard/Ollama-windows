@@ -71,6 +71,41 @@ def main() -> int:
         print(f"{label:<20} {title!r} (type={doc_type})")
 
     print()
+    try:
+        active = app.ActiveDoc
+    except Exception as exc:  # noqa: BLE001
+        print(f"ActiveDoc          EXC {type(exc).__name__}: {exc}")
+        active = None
+    if active is not None:
+        print("Document actif :")
+        for attr in ("GetType", "CreateMassProperty"):
+            try:
+                value = getattr(active, attr)
+            except Exception as exc:  # noqa: BLE001
+                print(f"  {attr:<22} ABSENT ({type(exc).__name__}: {exc})")
+            else:
+                print(f"  {attr:<22} présent ({type(value).__name__})")
+        try:
+            print(f"  GetType()         {active.GetType()}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  GetType()         EXC {type(exc).__name__}: {exc}")
+        try:
+            print(f"  titre             {active.GetTitle()!r}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  titre             EXC {type(exc).__name__}: {exc}")
+        try:
+            extension = active.Extension
+            print(f"  Extension         présent ({type(extension).__name__})")
+            try:
+                prop = extension.CreateMassProperty()
+            except Exception as exc:  # noqa: BLE001
+                print(f"  CreateMassProperty EXC {type(exc).__name__}: {exc}")
+            else:
+                print(f"  CreateMassProperty -> {prop!r}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  Extension         EXC {type(exc).__name__}: {exc}")
+
+    print()
     print("Types de document : 1=pièce, 2=assemblage, 3=feuille de dessin.")
     return 0
 
