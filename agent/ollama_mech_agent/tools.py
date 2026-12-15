@@ -346,7 +346,9 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
             "name": "sw_status",
             "description": (
                 "Vérifie la connexion à SolidWorks et renvoie sa version, le "
-                "nombre de documents ouverts et les capacités COM détectées."
+                "nombre de documents ouverts et les capacités COM détectées. "
+                "Si l'API d'énumération n'est pas exposée, le compte se limite "
+                "au document actif (champ document_enumeration à false)."
             ),
             "parameters": {"type": "object", "properties": {}},
         },
