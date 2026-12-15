@@ -1,7 +1,8 @@
 {
-  "name": "millwright",
+  "name": "assistant-solidworks-flavien",
+  "productName": "Assistant Solidworks Flavien",
   "version": "0.2.134",
-  "description": "Open-source AI automation for SolidWorks — talk to your CAD.",
+  "description": "Assistant IA open source pour SolidWorks — parlez à votre CAD.",
   "keywords": [
     "solidworks",
     "cad",
@@ -12,10 +13,10 @@
     "typescript",
     "python",
     "automation",
-    "millwright"
+    "assistant-solidworks-flavien"
   ],
   "main": "dist/main/main/index.js",
-  "author": "Millwright Contributors",
+  "author": "Flavien",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "concurrently -k -n main,preload,renderer,electron -c blue,cyan,magenta,green \"npm:dev:main\" \"npm:dev:preload\" \"npm:dev:renderer\" \"npm:dev:electron\"",

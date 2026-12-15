@@ -19,7 +19,7 @@ const Ctx = createContext<LocaleCtx | null>(null);
 
 /** P4: 默认语言统一为英文（首次运行、未保存偏好时）。用户在设置中的选择仍然优先。 */
 function detectDefault(): LocaleName {
-  return 'en';
+  return 'fr';
 }
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
@@ -28,7 +28,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // 已保存的偏好优先；没有则保留 detectDefault()
     window.api.locale?.load?.().then((l) => {
-      if (l === 'zh' || l === 'en') setLocaleState(l);
+      if (l === 'zh' || l === 'en' || l === 'fr') setLocaleState(l);
     });
   }, []);
 
@@ -38,7 +38,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggle = useCallback(() => {
-    setLocale(locale === 'zh' ? 'en' : 'zh');
+    setLocale(locale === 'zh' ? 'en' : locale === 'en' ? 'fr' : 'zh');
   }, [locale, setLocale]);
 
   const t = useCallback(

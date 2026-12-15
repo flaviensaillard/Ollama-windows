@@ -62,7 +62,7 @@ ${indented}
 
     Exit Sub
 ErrorHandler:
-    MsgBox "脚本执行出错: " & Err.Description, vbCritical, "Millwright"
+    MsgBox "脚本执行出错: " & Err.Description, vbCritical, "Assistant Solidworks Flavien"
 End Sub
 `;
 }

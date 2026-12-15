@@ -90,7 +90,7 @@ function migrateOnce(): void {
       index[id] = oldIndex[id];
     }
     writeJson(INDEX(), index);
-    console.info(`[Millwright] 已迁移 ${ids.length} 个历史会话到文件存储`);
+    console.info(`[Assistant Solidworks Flavien] 已迁移 ${ids.length} 个历史会话到文件存储`);
   } catch { /* 旧库不存在或损坏 — 从空开始 */ }
 }
 

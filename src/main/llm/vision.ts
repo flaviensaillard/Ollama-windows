@@ -24,6 +24,12 @@ const CAPTION_SYSTEM: Record<LocaleName, string> = {
     'answer the question accurately, concretely, and in a structured way: geometry and main features, proportions ' +
     'and symmetry, current orientation, visible anomalies or defects. Describe only what you actually see; when ' +
     'something cannot be determined, say so explicitly — never guess.',
+  fr:
+    "Vous êtes un assistant d'analyse de vues 3D SolidWorks. Examinez attentivement la capture de la pièce ou " +
+    "de l'assemblage donnée et répondez à la question de façon précise, concrète et structurée : géométrie et " +
+    "fonctionnalités principales, proportions et symétrie, orientation actuelle, anomalies ou défauts visibles. " +
+    "Ne décrivez que ce que vous voyez réellement ; si un point n'est pas déterminable, dites-le explicitement — " +
+    "ne devinez jamais.",
 };
 
 export async function analyzeImage(input: AnalyzeImageInput): Promise<string> {

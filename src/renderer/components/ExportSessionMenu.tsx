@@ -40,11 +40,20 @@ const L = {
     done: 'Copied',
     empty: 'Nothing in this session yet',
   },
+  fr: {
+    title: 'Exporter la session',
+    md: 'Exporter en Markdown',
+    json: 'Exporter en JSON',
+    copy: 'Tout copier dans le presse-papiers',
+    reasoning: 'Inclure le raisonnement',
+    done: 'Copié',
+    empty: 'Rien dans cette session pour l’instant',
+  },
 } as const;
 
 export function ExportSessionMenu({ messages, t }: { messages: ChatMessage[]; t: ThemeTokens }) {
   const { locale } = useLocale();
-  const lc = locale === 'zh' ? 'zh' : 'en';
+  const lc = locale;
   const tr = L[lc];
   const [open, setOpen] = useState(false);
   const [withReasoning, setWithReasoning] = useState(false);
@@ -60,7 +69,7 @@ export function ExportSessionMenu({ messages, t }: { messages: ChatMessage[]; t:
     return () => document.removeEventListener('mousedown', away);
   }, [open]);
 
-  const opts = { locale: lc as 'zh' | 'en', includeReasoning: withReasoning, includeTools: true };
+  const opts = { locale: lc, includeReasoning: withReasoning, includeTools: true };
   const usable = messages.filter((m) => m.role !== 'system');
 
   const item = (label: string, onClick: () => void) => (

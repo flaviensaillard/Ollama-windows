@@ -616,7 +616,7 @@ export function SettingsModal({
         {/* About — P129: app version + auto-update availability */}
         <label style={labelStyle}>{tr('settings.about')}</label>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
-          <span>Millwright v{ver?.version ?? '…'}</span>
+          <span>Assistant Solidworks Flavien v{ver?.version ?? '…'}</span>
           {ver?.updatesEnabled ? (
             <button
               onClick={() => window.api.update.check()}
@@ -626,11 +626,13 @@ export function SettingsModal({
                 color: t.textSecondary, fontSize: 12, fontFamily: 'inherit',
               }}
             >
-              {locale === 'zh' ? '检查更新' : 'Check for updates'}
+              {locale === 'fr' ? 'Rechercher des mises à jour' : locale === 'zh' ? '检查更新' : 'Check for updates'}
             </button>
           ) : (
             <span style={{ opacity: 0.7, fontSize: 12, color: t.textMuted }}>
-              {locale === 'zh'
+              {locale === 'fr'
+                ? '(version zip — installez la version Setup pour les mises à jour automatiques)'
+                : locale === 'zh'
                 ? '（zip 解压版不支持自动更新，请安装 Setup 版）'
                 : '(zip build — install the Setup build for auto-update)'}
             </span>

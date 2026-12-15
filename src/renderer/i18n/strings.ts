@@ -3,11 +3,12 @@
 // UI 文案词条表（单一真源）。key 为扁平点分字符串，值按语言给出。
 // t(key, vars?) 支持 {name} 插值。新增语言只需再加一份表。
 
-export type LocaleName = 'zh' | 'en';
+export type LocaleName = 'zh' | 'en' | 'fr';
 
 export const LOCALE_LABELS: Record<LocaleName, string> = {
   zh: '中文',
   en: 'English',
+  fr: 'Français',
 };
 
 type Dict = Record<string, string>;
@@ -15,7 +16,7 @@ type Dict = Record<string, string>;
 const zh: Dict = {
   // App
   'app.greeting':
-    '你好，我是 Millwright。\n\n先到左下角「设置」配置 AI 服务商，之后用自然语言告诉我要做什么——我会直接调用 SolidWorks 工具执行（画草图、建特征、改尺寸、装配、导出、查询都可以）。\n\n涉及修改模型的操作会先弹出确认卡片，你点「允许」才会执行。',
+    '你好，我是 Assistant Solidworks Flavien。\n\n先到左下角「设置」配置 AI 服务商，之后用自然语言告诉我要做什么——我会直接调用 SolidWorks 工具执行（画草图、建特征、改尺寸、装配、导出、查询都可以）。\n\n涉及修改模型的操作会先弹出确认卡片，你点「允许」才会执行。',
   'app.clearChat': '清空对话',
   'app.riskConfirm': '检测到潜在风险：\n\n{issues}\n\n仍要继续执行吗？',
   // Tabs (nav short labels)
@@ -66,6 +67,7 @@ const zh: Dict = {
   'docType.unknown': '未知',
   // Settings
   'settings.title': '设置',
+  'settings.about': '关于',
   'settings.language': '界面语言',
   'settings.theme': '外观主题',
   'settings.light': '浅色',
@@ -143,7 +145,7 @@ const zh: Dict = {
   'chat.thinkingRound': '正在思考…(第 {round} 轮)',
   // Error banner
   'err.swDown': 'SolidWorks 未连接 — 请确保 SolidWorks 已启动',
-  'err.swElevation': 'SolidWorks 正在运行，但 COM 连接被拒绝 — 请让 Millwright 与 SolidWorks 以相同权限运行（都用管理员，或都不用），然后点「重新连接」',
+  'err.swElevation': 'SolidWorks 正在运行，但 COM 连接被拒绝 — 请让 Assistant Solidworks Flavien 与 SolidWorks 以相同权限运行（都用管理员，或都不用），然后点「重新连接」',
   'err.reconnect': '重新连接',
   'err.auth': 'API 认证失败 — 请检查 API Key 是否正确',
   'err.rate': 'API 限流 — 请稍后再试',
@@ -193,7 +195,7 @@ const zh: Dict = {
 
 const en: Dict = {
   'app.greeting':
-    "Hi, I'm Millwright.\n\nConfigure an AI provider in Settings (bottom-left), then just tell me what to do — I drive SolidWorks directly through tools (sketching, features, dimensions, assembly, export, queries).\n\nAnything that modifies the model shows a confirmation card first; nothing runs until you approve it.",
+    "Hi, I'm Assistant Solidworks Flavien.\n\nConfigure an AI provider in Settings (bottom-left), then just tell me what to do — I drive SolidWorks directly through tools (sketching, features, dimensions, assembly, export, queries).\n\nAnything that modifies the model shows a confirmation card first; nothing runs until you approve it.",
   'app.clearChat': 'Clear chat',
   'app.riskConfirm': 'Potential risks detected:\n\n{issues}\n\nContinue anyway?',
   'tab.chat': 'Chat',
@@ -237,6 +239,7 @@ const en: Dict = {
   'docType.drawing': 'Drawing',
   'docType.unknown': 'Unknown',
   'settings.title': 'Settings',
+  'settings.about': 'About',
   'settings.language': 'Language',
   'settings.theme': 'Theme',
   'settings.light': 'Light',
@@ -312,7 +315,7 @@ const en: Dict = {
   'chat.thinking': 'Thinking…',
   'chat.thinkingRound': 'Thinking… (round {round})',
   'err.swDown': 'SolidWorks not connected — make sure SolidWorks is running',
-  'err.swElevation': 'SolidWorks is running, but the COM connection was refused — run Millwright and SolidWorks at the same privilege level (both as administrator, or neither), then click Reconnect',
+  'err.swElevation': 'SolidWorks is running, but the COM connection was refused — run Assistant Solidworks Flavien and SolidWorks at the same privilege level (both as administrator, or neither), then click Reconnect',
   'err.reconnect': 'Reconnect',
   'err.auth': 'API authentication failed — check your API key',
   'err.rate': 'Rate limited — please try again later',
@@ -358,7 +361,189 @@ const en: Dict = {
   'auto.interference.prompt': 'Generate a VBA macro that runs interference detection on the current assembly and lists the names of all interfering pairs.',
 };
 
-export const STRINGS: Record<LocaleName, Dict> = { zh, en };
+
+const fr: Dict = {
+  // App
+  'app.greeting':
+    "Bonjour, je suis l'Assistant Solidworks Flavien.\n\nConfigurez un fournisseur IA dans les Réglages (en bas à gauche), puis dites-moi simplement ce que vous voulez faire — je pilote SolidWorks directement via des outils (esquisse, fonctions, cotes, assemblage, export, requêtes).\n\nToute modification du modèle affiche d'abord une carte de confirmation ; rien ne s'exécute sans votre approbation.",
+  'app.clearChat': 'Vider la discussion',
+  'app.riskConfirm': 'Risques potentiels détectés :\n\n{issues}\n\nContinuer quand même ?',
+  // Tabs (nav short labels)
+  'tab.chat': 'Discussion',
+  'tab.automations': 'Automations',
+  'tab.tools': 'Outils',
+  // Header (long titles)
+  'header.chat': '💬 Discussion',
+  'header.automations': '⚡ Automatisations rapides',
+  'header.tools': '🔧 Outils disponibles',
+  // Chat input
+  'input.placeholder': 'Décrivez ce que vous voulez faire dans SolidWorks…',
+  'input.placeholderNoKey': "Configurez d'abord votre API dans les Réglages…",
+  'input.noModel': '(aucun modèle défini)',
+  'input.enterHint': 'Entrée pour envoyer · Maj+Entrée pour un retour à la ligne',
+  'input.cancel': 'Annuler la génération',
+  'input.send': 'Envoyer (Entrée)',
+  // P47: image attach hint
+  'input.attachImage': 'Ajouter une image (ou collez/déposez une capture d’écran)',
+  'input.removeImage': 'Retirer',
+  // Message
+  'msg.toolCalls': "Appels d'outils :",
+  'msg.copy': 'Copier',
+  'msg.run': 'Exécuter',
+  'msg.running': 'Exécution…',
+  'msg.execDone': 'Terminé ({ms} ms)',
+  'msg.execFail': "Échec de l'exécution",
+  // Sidebar
+  'sidebar.subtitle': 'Assistant IA SolidWorks',
+  'sidebar.refresh': 'Actualiser',
+  'sidebar.apiNotConfigured': 'API non configurée',
+  'sidebar.connectedNoDoc': 'SolidWorks connecté · aucun document ouvert',
+  'sidebar.history': 'Historique',
+  'sidebar.newChat': '＋ Nouvelle discussion',
+  'sidebar.newChatTitle': 'Nouvelle discussion',
+  'sidebar.noHistory': "Pas encore d'historique — les discussions sont enregistrées automatiquement",
+  'sidebar.untitled': 'Nouvelle discussion',
+  'sidebar.deleteChat': 'Supprimer la discussion',
+  'sidebar.darkMode': 'Mode sombre',
+  'sidebar.lightMode': 'Mode clair',
+  'sidebar.settings': 'Réglages',
+  // SolidWorks status
+  'sw.noDoc': 'aucun document',
+  'sw.notConnected': 'SolidWorks non connecté',
+  'docType.part': 'Pièce',
+  'docType.assembly': 'Assemblage',
+  'docType.drawing': 'Plan',
+  'docType.unknown': 'Inconnu',
+  // Settings
+  'settings.title': 'Réglages',
+  'settings.about': 'À propos',
+  'settings.language': "Langue de l'interface",
+  'settings.theme': 'Thème',
+  'settings.light': 'Clair',
+  'settings.dark': 'Sombre',
+  'settings.swConnection': 'Connexion SolidWorks',
+  'settings.connected': 'Connecté',
+  'settings.notDetected': 'Non détecté',
+  'settings.protocol': 'Protocole API',
+  'settings.openaiCompat': 'Compatible OpenAI',
+  'settings.quickFill': "Remplissage rapide d'un fournisseur (son URL pour le protocole sélectionné) :",
+  'settings.model': 'Modèle',
+  'settings.customModelPlaceholder': 'ex. deepseek-v4-pro, kimi-k3, minimax-m3',
+  'settings.systemPrompt': 'Invite système',
+  'settings.optional': '(facultatif)',
+  'settings.systemPromptPlaceholder': 'Laissez vide pour utiliser le prompt intégré par défaut (expert en automatisation SolidWorks)',
+  'settings.testing': 'Test en cours…',
+  'settings.maxRounds': "Nombre max d'itérations d'outils",
+  'settings.maxRoundsHint': "Nombre d'itérations consécutives d'outils autorisées par tâche ; augmentez pour les modélisations complexes (défaut 24)",
+  // P51: reasoning depth + dialect + max output tokens
+  'settings.reasoning': 'Profondeur de raisonnement',
+  'settings.reasoning.auto': 'Auto',
+  'settings.reasoning.off': 'Désactivé',
+  'settings.reasoning.low': 'Faible',
+  'settings.reasoning.medium': 'Moyenne',
+  'settings.reasoning.high': 'Élevée',
+  // P54: adaptive option (MiniMax-specific)
+  'settings.reasoning.adaptive': 'Adaptatif',
+  'settings.reasoningHint': "À quel point les modèles de raisonnement (MiniMax M3, DeepSeek-R1, GLM-Z1…) réfléchissent. Auto utilise la valeur par défaut du fournisseur ; plus bas = plus rapide et moins cher, plus haut = plus stable mais plus lent. Le brouillon de réflexion est replié et n'entre jamais dans le contexte de la discussion.",
+  // P115: prompt reinforcement level
+  'settings.promptMode': 'Intensité du prompt',
+  'settings.promptMode.l1': 'L1 souple',
+  'settings.promptMode.l2': 'L2 standard',
+  'settings.promptMode.l3': 'L3 strict',
+  'settings.promptModeHint': "L1 souple (pour les modèles très capables comme Claude / DeepSeek — plus de liberté) ; L2 standard (défaut) ; L3 strict (pour les modèles comme MiniMax M3 qui tendent à fabriquer des résultats d'outils — injecte les règles d'appel à chaque itération et audite les appels annoncés).",
+  // P54: context window
+  'settings.contextWindow': 'Fenêtre de contexte (tokens)',
+  'settings.contextWindowHint': 'Quantité de conversation que le modèle peut retenir ; les anciens messages sont tronqués au-delà. Pour MiniMax M3, 512000 est recommandé.',
+  'settings.reasoningDialect': 'Format des paramètres de raisonnement',
+  'settings.reasoningDialectHint': "Les fournisseurs les nomment différemment ; détecté automatiquement selon l'URL. Définissez manuellement en cas d'erreur de paramètre.",
+  'settings.dialect.auto': 'Détection auto (recommandé)',
+  'settings.dialect.none': 'Ne rien envoyer (défaut fournisseur)',
+  'settings.maxTokens': 'Tokens de sortie max',
+  'settings.maxTokensHint': "Limite d'une réponse. Les modèles de raisonnement consomment beaucoup de tokens à réfléchir ; 32768 ou plus est recommandé.",
+  'settings.vision': 'Compréhension visuelle',
+  'settings.mainModelVision': 'Le modèle principal gère les images',
+  'settings.mainModelVisionHint': "Cochez pour que l'IA lise directement les captures SolidWorks (cochez seulement si votre modèle accepte réellement les images en entrée, sinon les requêtes visuelles échoueront)",
+  'settings.enableShell': "Activer l'exécution de commandes Shell (désactivé par défaut)",
+  'settings.enableShellHint': "Permet à l'IA d'exécuter des commandes locales (copier des modèles, lancer des scripts par lots). À vos propres risques : le modèle peut exécuter des commandes arbitraires ; chaque exécution reste soumise à une carte d'approbation. À n'activer que si vous avez vraiment besoin d'opérations par lot scriptées.",
+  'settings.visionModel': 'Modèle visuel de secours',
+  'settings.visionModelHint': "Utilisé quand le modèle principal ne voit pas les images : un point de terminaison multimodal compatible OpenAI (ex. GLM-4V / Qwen-VL) répond aux questions de l'IA sur la capture",
+  'settings.visionModelName': 'Nom du modèle, ex. glm-4v-plus / qwen-vl-max',
+  'settings.testSuccess': '✓ Connecté',
+  'settings.testFail': '✕ Échec de la connexion',
+  'settings.test': 'Tester la connexion',
+  'settings.saving': 'Enregistrement…',
+  'settings.save': 'Enregistrer',
+  // P43: approval strictness
+  'settings.approval': "Niveau d'approbation",
+  'settings.approval.strict': 'Strict — approuver chaque étape',
+  'settings.approval.strictHint': "Chaque appel d'outil affiche une carte de confirmation. Le plus sûr, le plus de clics",
+  'settings.approval.normal': 'Normal — opérations modifiant le modèle (défaut)',
+  'settings.approval.normalHint': 'Découpes, suppressions de fonctions, suspensions de composants… nécessitent une approbation',
+  'settings.approval.permissive': 'Permissif — opérations irréversibles uniquement',
+  'settings.approval.permissiveHint': "Seules la suppression de fonctions, l'enregistrement et l'export s'arrêtent pour demander",
+  'settings.approval.auto': 'AUTO — entièrement autonome, ne jamais demander',
+  'settings.approval.autoHint': "L'IA termine la tâche sans supervision, sans confirmation. Adapté aux longues tâches — vérifiez le résultat",
+  'settings.approvalNote': 'Tous les modes sauvegardent automatiquement le document avant la première opération destructive ; tout reste annulable.',
+  // P45: ApprovalPicker short labels (selector uses)
+  'settings.approval.strictShort': 'Valider chaque',
+  'settings.approval.normalShort': 'Normal',
+  'settings.approval.permissiveShort': 'Permissif',
+  'settings.approval.autoShort': 'AUTO',
+  // P48
+  'chat.thinking': 'Réflexion en cours…',
+  'chat.thinkingRound': 'Réflexion en cours… (itération {round})',
+  // Error banner
+  'err.swDown': 'SolidWorks non connecté — vérifiez que SolidWorks est lancé',
+  'err.swElevation': "SolidWorks est en cours d'exécution, mais la connexion COM a été refusée — lancez Assistant Solidworks Flavien et SolidWorks avec les mêmes privilèges (tous deux en administrateur, ou aucun), puis cliquez sur « Reconnecter »",
+  'err.reconnect': 'Reconnecter',
+  'err.auth': "Échec de l'authentification API — vérifiez votre clé API",
+  'err.rate': 'Limite de débit API — réessayez plus tard',
+  'err.network': 'Erreur réseau — vérifiez votre connexion ou vos paramètres proxy',
+  'err.generic': 'Erreur : {message}',
+  'err.openSettings': 'Ouvrir les réglages',
+  'err.dismiss': 'Fermer',
+  // Automations
+  'auto.hint': "Cliquez sur un modèle pour interroger l'IA (remplit la zone de saisie, Entrée pour envoyer) :",
+  // Tools list
+  'tools.count': "{total} outils disponibles. Cliquez-en un pour prévisualiser son VBA avec des paramètres d'exemple :",
+  'tools.howTitle': 'Fonctionnement',
+  'tools.how':
+    "1. Décrivez l'opération en langage naturel\n2. L'IA comprend l'intention et choisit les outils\n3. Elle génère du VBA ou Python SolidWorks\n4. Le script est injecté dans SolidWorks via COM\n5. Les résultats reviennent avec des suggestions",
+  'tools.genFail': 'Échec de la génération : {error}',
+  'tools.vbaPreview': 'Aperçu VBA',
+  'tools.exampleParams': "Paramètres d'exemple",
+  'tools.execDone': '✓ Terminé',
+  'tools.execFail': '✕ Échec',
+  'tools.running': 'Exécution…',
+  'tools.runInSW': 'Exécuter dans SolidWorks',
+  'auto.fillet.label': 'Modifier en lot les rayons de raccord',
+  'auto.fillet.desc': 'Uniformiser tous les raccords du document courant',
+  'auto.fillet.prompt': "Générer une macro VBA qui parcourt toutes les fonctions Fillet de l'assemblage ou de la pièce courante et les passe toutes à 3 mm. Définissez une constante NEW_RADIUS_MM en haut pour que je puisse la modifier facilement.",
+  'auto.exportPdf.label': 'Exporter le plan en PDF',
+  'auto.exportPdf.desc': 'Enregistrer le plan/pièce courant en PDF',
+  'auto.exportPdf.prompt': 'Générer une macro VBA qui enregistre le document actif en PDF. Utilisez le chemin indicatif C:\\output\\out.pdf et vérifiez que le répertoire existe.',
+  'auto.insertStd.label': 'Insérer une pièce standard',
+  'auto.insertStd.desc': "Insérer un boulon/écrou ou autre pièce standard dans l'assemblage",
+  'auto.insertStd.prompt': "Je veux insérer un boulon hexagonal M6x20 dans l'assemblage courant. Générez le script VBA. La pièce se trouve à C:\\parts\\bolt_m6x20.sldprt.",
+  'auto.rename.label': 'Renommer en lot les composants',
+  'auto.rename.desc': "Renommer les composants de l'assemblage selon une règle",
+  'auto.rename.prompt': "Générer une macro VBA qui parcourt chaque instance de composant de l'assemblage courant et ajoute le préfixe REV_A_ à leur nom (sans modifier les fichiers originaux — seulement configurations/propriétés personnalisées).",
+  'auto.mirror.label': "Miroiter l'assemblage",
+  'auto.mirror.desc': "Miroiter l'assemblage courant",
+  'auto.mirror.prompt': "Générer un script VBA pour miroiter l'assemblage courant selon le plan Front.",
+  'auto.bom.label': 'Exporter la nomenclature',
+  'auto.bom.desc': 'Exporter la liste de matériaux vers Excel',
+  'auto.bom.prompt': "Générer une macro VBA qui exporte la nomenclature (numéro de pièce, nom, quantité) de l'assemblage courant vers un fichier Excel. Chemin indicatif C:\\output\\bom.xlsx.",
+  'auto.mass.label': 'Propriétés de masse',
+  'auto.mass.desc': 'Obtenir masse, volume et centre de gravité du modèle courant',
+  'auto.mass.prompt': 'Générer une macro VBA qui lit les propriétés de masse (volume / masse / centre de gravité) de la pièce courante et les affiche dans une boîte de dialogue.',
+  'auto.interference.label': 'Vérification des interférences',
+  'auto.interference.desc': "Exécuter la détection d'interférences sur l'assemblage",
+  'auto.interference.prompt': "Générer une macro VBA qui exécute une vérification d'interférences sur l'assemblage courant et liste les noms de toutes les paires en interférence.",
+};
+
+
+export const STRINGS: Record<LocaleName, Dict> = { zh, en, fr };
 
 /** 翻译 + {var} 插值。缺失 key 回退到中文，再回退到 key 本身，绝不抛错。 */
 export function translate(
@@ -366,7 +551,7 @@ export function translate(
   key: string,
   vars?: Record<string, string | number>,
 ): string {
-  let s = STRINGS[locale]?.[key] ?? STRINGS.zh[key] ?? key;
+  let s = STRINGS[locale]?.[key] ?? STRINGS.en[key] ?? STRINGS.zh[key] ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
       s = s.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));

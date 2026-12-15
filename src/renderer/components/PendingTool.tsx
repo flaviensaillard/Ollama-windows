@@ -12,11 +12,12 @@ import { toolLabel } from '../i18n/tool-labels';
 const L = {
   zh: { calling: '正在调用', generic: '正在准备工具调用' },
   en: { calling: 'Calling', generic: 'Preparing a tool call' },
+  fr: { calling: 'Appel', generic: 'Préparation d\'un appel d\'outil' },
 } as const;
 
 export function PendingTool({ name, t }: { name?: string; t: ThemeTokens }) {
   const { locale } = useLocale();
-  const lc = locale === 'zh' ? 'zh' : 'en';
+  const lc = locale;
   const tr = L[lc];
 
   return (

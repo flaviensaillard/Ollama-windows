@@ -47,7 +47,7 @@ const DEFAULT_STORED: StoredConfig = {
   llm: DEFAULT_LLM_WITHOUT_KEY,
   encryptedApiKey: '',
   theme: 'light',
-  locale: 'en',
+  locale: 'fr',
   schemaVersion: SCHEMA_VERSION,
 };
 
@@ -101,7 +101,7 @@ export async function loadConfig(): Promise<LLMConfig> {
     const envFallback = loadEnvFallback();
     if (envFallback) {
       console.info(
-        `[Millwright] 使用 .env fallback 配置: protocol=${envFallback.protocol}, model=${envFallback.model}`,
+        `[Assistant Solidworks Flavien] 使用 .env fallback 配置: protocol=${envFallback.protocol}, model=${envFallback.model}`,
       );
       // P131: take only the CONNECTION from the environment. Returning the env config whole
       // threw away every saved preference (approval mode, disabled tools, context window…),
@@ -161,7 +161,7 @@ export async function saveTheme(theme: ThemeName): Promise<void> {
 
 export async function loadLocale(): Promise<LocaleName> {
   const store = await getStore();
-  return store.get('locale') ?? 'en';
+  return store.get('locale') ?? 'fr';
 }
 
 export async function saveLocale(locale: LocaleName): Promise<void> {

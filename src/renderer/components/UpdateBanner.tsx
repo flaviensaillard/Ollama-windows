@@ -46,11 +46,23 @@ const L = {
     swapFailed: (c: string) => `The last update could not write the install folder (robocopy ${c}). Close programs using it and retry, or download manually.`,
     close: 'Close',
   },
+  fr: {
+    available: (v: string) => `Nouvelle version v${v} disponible`,
+    size: (mb: string) => `${mb} Mo`,
+    view: 'Notes de version', later: 'Plus tard', skip: 'Ignorer cette version', update: 'Mettre à jour',
+    downloading: (p: number) => `Téléchargement de la mise à jour… ${p}%`,
+    staged: (v: string) => `v${v} téléchargé — redémarrage pour appliquer`,
+    restart: 'Redémarrer et mettre à jour', installing: 'Application de la mise à jour, l\'application va redémarrer…',
+    failed: 'Échec de la mise à jour : ', retry: 'Réessayer',
+    updated: (v: string) => `Mis à jour vers v${v}`,
+    swapFailed: (c: string) => `La mise à jour précédente ne peut pas écrire dans le dossier d'installation (robocopy ${c}). Fermez les programmes concernés et réessayez, ou téléchargez manuellement.`,
+    close: 'Fermer',
+  },
 } as const;
 
 export function UpdateBanner({ t }: { t: ThemeTokens }) {
   const { locale } = useLocale();
-  const tr = L[locale === 'zh' ? 'zh' : 'en'];
+  const tr = L[locale];
   const [info, setInfo] = useState<Info | null>(null);
   const [state, setState] = useState<'idle' | 'available' | 'downloading' | 'staged' | 'installing' | 'error'>('idle');
   const [percent, setPercent] = useState(0);

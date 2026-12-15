@@ -83,7 +83,7 @@ export function Sidebar({
         <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
           <img src={logoUrl} alt="" style={{ width: 30, height: 30, borderRadius: 7, display: 'block' }} />
           <div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: t.text }}>Millwright</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: t.text }}>Assistant Solidworks Flavien</div>
             <div style={{ fontSize: 10, color: t.textMuted }}>{tr('sidebar.subtitle')}</div>
           </div>
         </div>

@@ -14,15 +14,15 @@
 
 import type { ChatMessage, AgentStep } from '../shared/types';
 
-const ROLE_LABEL: Record<string, { zh: string; en: string }> = {
-  user: { zh: '用户', en: 'You' },
-  assistant: { zh: 'Millwright', en: 'Millwright' },
-  system: { zh: '系统', en: 'System' },
-  tool: { zh: '工具', en: 'Tool' },
+const ROLE_LABEL: Record<string, { zh: string; en: string; fr: string }> = {
+  user: { zh: '用户', en: 'You', fr: 'Vous' },
+  assistant: { zh: 'Assistant Solidworks Flavien', en: 'Assistant Solidworks Flavien', fr: 'Assistant Solidworks Flavien' },
+  system: { zh: '系统', en: 'System', fr: 'Système' },
+  tool: { zh: '工具', en: 'Tool', fr: 'Outil' },
 };
 
 export interface ExportOptions {
-  locale?: 'zh' | 'en';
+  locale?: 'zh' | 'en' | 'fr';
   /** Include the model's reasoning scratchpad. Off by default — it is long and rarely useful later. */
   includeReasoning?: boolean;
   /** Include tool arguments and results. On by default: this is the part worth keeping. */
@@ -92,10 +92,13 @@ export function messageToText(msg: ChatMessage, opts: ExportOptions = {}): strin
 
 /** The whole session as Markdown. */
 export function sessionToMarkdown(messages: ChatMessage[], opts: ExportOptions = {}): string {
-  const lc = opts.locale === 'en' ? 'en' : 'zh';
-  const head = lc === 'zh'
-    ? [`# Millwright 会话记录`, '', `导出时间：${stamp(Date.now())}`, `消息数：${messages.length}`, '', '---', '']
-    : [`# Millwright session`, '', `Exported: ${stamp(Date.now())}`, `Messages: ${messages.length}`, '', '---', ''];
+  const lc = opts.locale === 'fr' ? 'fr' : opts.locale === 'en' ? 'en' : 'zh';
+  const head =
+    lc === 'fr'
+      ? [`# Session — Assistant Solidworks Flavien`, '', `Exporté : ${stamp(Date.now())}`, `Messages : ${messages.length}`, '', '---', '']
+      : lc === 'zh'
+        ? [`# Assistant Solidworks Flavien — session`, '', `导出时间：${stamp(Date.now())}`, `消息数：${messages.length}`, '', '---', '']
+        : [`# Assistant Solidworks Flavien session`, '', `Exported: ${stamp(Date.now())}`, `Messages: ${messages.length}`, '', '---', ''];
 
   const body = messages
     .filter((m) => m.role !== 'tool')  // tool results already live inside the assistant steps
@@ -116,7 +119,7 @@ export function sessionToMarkdown(messages: ChatMessage[], opts: ExportOptions =
 export function sessionToJSON(messages: ChatMessage[]): string {
   return JSON.stringify(
     {
-      app: 'Millwright',
+      app: 'Assistant Solidworks Flavien',
       exportedAt: new Date().toISOString(),
       messageCount: messages.length,
       messages: messages.map((m) => ({

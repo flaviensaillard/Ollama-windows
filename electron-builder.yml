@@ -1,6 +1,6 @@
-appId: com.millwright.app
-productName: Millwright
-copyright: Copyright © 2026 Millwright Contributors
+appId: com.flaviensaillard.assistant-solidworks
+productName: Assistant Solidworks Flavien
+copyright: Copyright © 2026 Flavien
 
 directories:
   output: release
@@ -57,9 +57,9 @@ nsis:
   runAfterFinish: true
   createDesktopShortcut: always
   createStartMenuShortcut: true
-  shortcutName: Millwright
+  shortcutName: Assistant Solidworks Flavien
   artifactName: '${productName}-Setup-${version}-${arch}.${ext}'
-  uninstallDisplayName: Millwright
+  uninstallDisplayName: Assistant Solidworks Flavien
   # our own uninstaller asks before touching settings / history (see installer.nsh);
   # electron-builder's flag would delete them unconditionally
   deleteAppDataOnUninstall: false
@@ -75,6 +75,6 @@ squirrelWindows: null
 
 publish:
   provider: github
-  owner: raylanlin
+  owner: flaviensaillard
   repo: Millwright
   releaseType: release

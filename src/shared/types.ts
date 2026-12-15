@@ -247,7 +247,7 @@ export type ThemeName = 'light' | 'dark';
 
 // ===== Locale =====
 
-export type LocaleName = 'zh' | 'en';
+export type LocaleName = 'zh' | 'en' | 'fr';
 
 // ===== Chat sessions =====
 

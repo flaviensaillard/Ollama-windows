@@ -23,6 +23,7 @@ if (typeof document !== 'undefined' && !document.getElementById('swcp-spin')) {
 const L = {
   zh: { running: '运行中', ok: '成功', error: '失败', rejected: '已拒绝', params: '参数', result: '结果', empty: '无返回内容', calling: '正在调用工具…', tools: '个工具调用' },
   en: { running: 'running', ok: 'ok', error: 'failed', rejected: 'rejected', params: 'params', result: 'result', empty: 'no output', calling: 'calling tools…', tools: 'tool calls' },
+  fr: { running: 'en cours', ok: 'ok', error: 'échec', rejected: 'rejeté', params: 'paramètres', result: 'résultat', empty: 'aucune sortie', calling: "appel d'outils…", tools: "appels d'outils" },
 } as const;
 
 const DOT: Record<string, string> = { running: '#f59e0b', ok: '#22c55e', error: '#ef4444', rejected: '#94a3b8' };
@@ -82,7 +83,7 @@ const spinner = () => (
 
 export function ToolCallGroup({ steps, t }: { steps: AgentStep[]; t: ThemeTokens }) {
   const { locale } = useLocale();
-  const lc: LocaleName = locale === 'zh' ? 'zh' : 'en';
+  const lc: LocaleName = locale;
   const tr = L[lc];
   const running = steps.some((s) => s.status === 'running');
   const errored = steps.some((s) => s.status === 'error');
@@ -99,7 +100,7 @@ export function ToolCallGroup({ steps, t }: { steps: AgentStep[]; t: ThemeTokens
   }
   const summary = running
     ? tr.calling
-    : counts.slice(0, 3).map((c) => (c.n > 1 ? `${c.label} ×${c.n}` : c.label)).join('、') + (counts.length > 3 ? '…' : '');
+    : counts.slice(0, 3).map((c) => (c.n > 1 ? `${c.label} ×${c.n}` : c.label)).join(lc === 'zh' ? '、' : ', ') + (counts.length > 3 ? '…' : '');
 
   const toggleRow = (i: number) =>
     setOpenRows((prev) => {
@@ -146,12 +147,12 @@ export function ToolCallGroup({ steps, t }: { steps: AgentStep[]; t: ThemeTokens
                   {(() => {
                     const ev = evidenceOf(name, s.result);
                     if (ev.code) return <span style={badge(t.dangerText)}>{ev.code}</span>;
-                    if (ev.dup) return <span style={badge(t.textMuted)}>{lc === 'zh' ? '重复调用·已复用' : 'duplicate'}</span>;
+                    if (ev.dup) return <span style={badge(t.textMuted)}>{lc === 'fr' ? 'doublon · réutilisé' : lc === 'zh' ? '重复调用·已复用' : 'duplicate'}</span>;
                     if (ev.checked) {
                       const delta = (ev.checks || []).find((c) => /体积|volume/i.test(c));
                       return (
                         <span style={badge(ev.ok ? '#22c55e' : '#ef4444')}>
-                          {ev.ok ? (lc === 'zh' ? '已验证' : 'verified') : (lc === 'zh' ? '验证失败' : 'unverified')}
+                          {ev.ok ? (lc === 'fr' ? 'vérifié' : lc === 'zh' ? '已验证' : 'verified') : (lc === 'fr' ? 'non vérifié' : lc === 'zh' ? '验证失败' : 'unverified')}
                           {delta ? ` · ${delta.replace(/^体积\s*/, 'ΔV ')}` : ''}
                         </span>
                       );

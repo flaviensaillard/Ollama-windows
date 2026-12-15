@@ -3,7 +3,7 @@
 ; electron-builder includes this file into its NSIS script and calls the macros below.
 ; Everything here addresses a concrete complaint from the v0.2.x installer era:
 ;
-;   1. Upgrades failed with "cannot write file" — a sidecar python.exe (or Millwright.exe after a
+;   1. Upgrades failed with "cannot write file" — a sidecar python.exe (or Assistant Solidworks Flavien.exe after a
 ;      crash) still held resources/python/*.dll. customInit stops those processes first, but ONLY
 ;      the ones running from our install dir — never a user's own Python.
 ;   2. Two entries in Programs and Features after the SW Copilot → Millwright rename (appId
@@ -15,17 +15,17 @@
 ; All shell work goes through PowerShell via nsExec (bundled with NSIS); no extra plugins.
 
 !macro _StopOurProcesses
-  ; Stop Millwright.exe and any python.exe / cscript.exe whose executable OR command line points at $INSTDIR.
+  ; Stop Assistant Solidworks Flavien.exe and any python.exe / cscript.exe whose executable OR command line points at $INSTDIR.
   nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "\
     $$d = [regex]::Escape(\"$INSTDIR\"); \
-    Get-CimInstance Win32_Process | Where-Object { ($$_.Name -in @(\"Millwright.exe\",\"python.exe\",\"pythonw.exe\",\"cscript.exe\")) -and (($$_.ExecutablePath -match $$d) -or ($$_.CommandLine -match $$d)) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; \
+    Get-CimInstance Win32_Process | Where-Object { ($$_.Name -in @(\"Assistant Solidworks Flavien.exe\",\"python.exe\",\"pythonw.exe\",\"cscript.exe\")) -and (($$_.ExecutablePath -match $$d) -or ($$_.CommandLine -match $$d)) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; \
     Start-Sleep -Milliseconds 800"'
   Pop $0
 !macroend
 
 !macro customInit
   ; --- 1. make the install dir writable: stop anything of ours that is still running
-  ${If} ${FileExists} "$INSTDIR\Millwright.exe"
+  ${If} ${FileExists} "$INSTDIR\Assistant Solidworks Flavien.exe"
     !insertmacro _StopOurProcesses
   ${EndIf}
 
@@ -83,10 +83,10 @@
   ; ask: settings (API key), chat history, session logs
   ${IfNot} ${Silent}
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
-      "同时删除 Millwright 的设置、API Key 与对话历史？$\r$\n(Also remove settings, API key and chat history?)$\r$\n$\r$\n选“否”保留数据，重新安装后可继续使用。" \
+      "Supprimer aussi les réglages, les clés API et l’historique des discussions ?$\r$\n$\r$\n$\r$\nChoisir « Non » conserve vos données pour une prochaine réinstallation." \
       IDYES removeData IDNO keepData
     removeData:
-      RMDir /r "$APPDATA\Millwright"
+      RMDir /r "$APPDATA\Assistant Solidworks Flavien"
       RMDir /r "$APPDATA\millwright"
       RMDir /r "$APPDATA\SW Copilot"
       RMDir /r "$APPDATA\sw-copilot"

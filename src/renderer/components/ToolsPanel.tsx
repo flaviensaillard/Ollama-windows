@@ -59,28 +59,39 @@ const L = {
     required: 'required',
     risky: 'high risk',
   },
+  fr: {
+    loading: "Lecture du catalogue d'outils…",
+    unavailable: "Le composant Python ne tourne pas, le catalogue en direct est indisponible. Le moteur VBS intégré est utilisé, avec moins d'outils.",
+    count: (n: number, off: number) => `${n} outils disponibles${off ? `, ${off} désactivés` : ''}`,
+    hint: 'Désactiver les inutiles améliore le choix d\'outils de l\'IA. Les outils à risque (exécuter une macro, supprimer une fonction) peuvent être désactivés ici.',
+    allOn: 'Tout activer',
+    allOff: 'Tout désactiver',
+    params: 'paramètres',
+    required: 'requis',
+    risky: 'risqué',
+  },
 } as const;
 
-const CATEGORY_LABEL: Record<string, { zh: string; en: string }> = {
-  sketch: { zh: '草图', en: 'Sketch' },
-  feature: { zh: '特征', en: 'Features' },
-  query: { zh: '查询', en: 'Query' },
-  document: { zh: '文档', en: 'Documents' },
-  assembly: { zh: '装配体', en: 'Assembly' },
-  drawing: { zh: '工程图', en: 'Drawings' },
-  machine: { zh: '标准机械件', en: 'Machine elements' },
-  reference: { zh: '参考几何', en: 'Reference geometry' },
-  export: { zh: '导出', en: 'Export' },
-  view: { zh: '视图', en: 'View' },
-  batch: { zh: '批量建模', en: 'Batch' },
-  other: { zh: '其他', en: 'Other' },
+const CATEGORY_LABEL: Record<string, { zh: string; en: string; fr: string }> = {
+  sketch: { zh: '草图', en: 'Sketch', fr: 'Esquisse' },
+  feature: { zh: '特征', en: 'Features', fr: 'Fonctions' },
+  query: { zh: '查询', en: 'Query', fr: 'Requêtes' },
+  document: { zh: '文档', en: 'Documents', fr: 'Documents' },
+  assembly: { zh: '装配体', en: 'Assembly', fr: 'Assemblage' },
+  drawing: { zh: '工程图', en: 'Drawings', fr: 'Plans' },
+  machine: { zh: '标准机械件', en: 'Machine elements', fr: 'Éléments mécaniques' },
+  reference: { zh: '参考几何', en: 'Reference geometry', fr: 'Géométrie de référence' },
+  export: { zh: '导出', en: 'Export', fr: 'Export' },
+  view: { zh: '视图', en: 'View', fr: 'Vue' },
+  batch: { zh: '批量建模', en: 'Batch', fr: 'Par lots' },
+  other: { zh: '其他', en: 'Other', fr: 'Autres' },
 };
 
 const RISKY = new Set(['run_macro', 'delete_feature', 'save_as', 'export_file', 'export_stl']);
 
 export function ToolsPanel({ t, disabled, onChange }: Props) {
   const { locale } = useLocale();
-  const lc = locale === 'zh' ? 'zh' : 'en';
+  const lc = locale;
   const tr = L[lc];
   const [tools, setTools] = useState<LiveTool[] | null>(null);
   const [error, setError] = useState<string | null>(null);

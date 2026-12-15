@@ -16,6 +16,7 @@ import { toolLabel } from '../i18n/tool-labels';
 const L = {
   zh: { title: '需要确认：此操作可能修改模型', approve: '允许', reject: '拒绝', approved: '✓ 已允许', rejected: '⛔ 已拒绝' },
   en: { title: 'Confirmation needed: this may modify the model', approve: 'Approve', reject: 'Reject', approved: '✓ Approved', rejected: '⛔ Rejected' },
+  fr: { title: 'Confirmation nécessaire : cela peut modifier le modèle', approve: 'Approuver', reject: 'Rejeter', approved: '✓ Approuvé', rejected: '⛔ Rejeté' },
 } as const;
 
 /** P107: two-note attention chime — synthesized, no audio asset needed. */
@@ -46,7 +47,7 @@ function playChime() {
 
 export function ConfirmCard({ step, t }: { step: AgentStep; t: ThemeTokens }) {
   const { locale } = useLocale();
-  const lc = locale === 'zh' ? 'zh' : 'en';
+  const lc = locale;
   const tr = L[lc];
   const pending = step.status === 'running';
   const paramStr = step.params && Object.keys(step.params).length ? JSON.stringify(step.params, null, 2) : '';

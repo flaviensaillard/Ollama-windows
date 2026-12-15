@@ -13,6 +13,7 @@ import { useLocale } from '../i18n/LocaleContext';
 const L = {
   zh: { live: '正在思考', done: '思考过程', chars: (n: number) => `${n} 字`, hide: '收起' },
   en: { live: 'Thinking', done: 'Reasoning', chars: (n: number) => `${n} chars`, hide: 'Hide' },
+  fr: { live: 'Réflexion', done: 'Raisonnement', chars: (n: number) => `${n} car.`, hide: 'Masquer' },
 } as const;
 
 export function ThinkingBlock({
@@ -25,7 +26,7 @@ export function ThinkingBlock({
   t: ThemeTokens;
 }) {
   const { locale } = useLocale();
-  const tr = L[locale === 'zh' ? 'zh' : 'en'];
+  const tr = L[locale];
   const [open, setOpen] = useState(false);
   const body = useRef<HTMLDivElement>(null);
 

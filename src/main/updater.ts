@@ -20,7 +20,7 @@ import { IpcChannels } from '../shared/ipc-channels';
 
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const STARTUP_DELAY_MS = 15_000;
-const RELEASES_URL = 'https://github.com/raylanlin/Millwright/releases';
+const RELEASES_URL = 'https://github.com/flaviensaillard/Millwright/releases';
 
 export interface UpdateInfo {
   version: string;
@@ -53,7 +53,7 @@ function emit(ev: any): void {
 export function enabled(): boolean {
   return app.isPackaged && process.platform === 'win32' && process.env.MILLWRIGHT_NO_UPDATE !== '1'
     // zip-extracted installs have no uninstaller registry entry → electron-updater's NSIS path cannot apply
-    && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Millwright.exe'));
+    && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Assistant Solidworks Flavien.exe'));
 }
 
 function toInfo(u: EUInfo): UpdateInfo {
