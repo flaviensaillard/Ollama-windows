@@ -45,6 +45,11 @@ jobs:
         # sera dans le fork.
         run: git apply ../feat-batch-export.patch
 
+      - name: Durcir batch_export (paramètres tolérants aux petits modèles)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-batch-export-args.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
