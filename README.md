@@ -15,6 +15,7 @@ L'agent s'appuie sur un modèle d'IA **local** (aucune clé API, aucune donnée 
 | `scripts/Verify-Ollama.ps1` | Contrôle rapide : version, API, modèles installés, processus. |
 | `agent/` | Agent Python : boucle modèle/outils, calculatrice, conversions, outils SolidWorks. |
 | `agent/ollama_mech_agent/` | Package Python de l'agent. |
+| `agent/gui.py` | Point d'entrée de l'interface graphique Tkinter (`python gui.py`) : même agent, sans ligne de commande. |
 | `agent/tests/` | Tests unitaires et de bout en bout (sans SolidWorks). |
 | `docs/solidworks.md` | Détails du pont COM, limites et checklist de test sur SolidWorks. |
 
@@ -204,6 +205,8 @@ Le modèle ne "voit" pas SolidWorks directement. Il peut appeler des outils ; le
 - éviter que le modèle invente une masse ou un volume ;
 - imposer une confirmation avant toute modification ;
 - conserver un journal lisible des opérations.
+
+Une interface graphique optionnelle (`agent\gui.py`) présente le même agent dans une fenêtre, avec le même journal, la même confirmation avant script et la même garde-fou lecture seule.
 
 ### Outils disponibles
 

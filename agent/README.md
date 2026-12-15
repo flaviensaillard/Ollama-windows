@@ -36,6 +36,23 @@ Commandes disponibles :
 | `/models` | Liste les modèles installés et leurs capacités (`tools` ou non). |
 | `/tools` | Liste les outils exposés. |
 
+### Interface graphique
+
+```powershell
+.\.venv\Scripts\python.exe gui.py
+```
+
+`agent/gui.py` est un lanceur qui appelle le module `ollama_mech_agent/gui.py`. La fenêtre propose :
+
+- un journal de l'échange, avec les appels d'outils et leurs résultats codés par couleur (les erreurs en rouge) ;
+- un champ de saisie ; l'envoi est désactivé pendant le traitement, qui tourne en arrière-plan ;
+- une confirmation écran par écran avant tout script VBScript, avec aperçu du script (même garantie que la CLI) ;
+- une option « Mode lecture seule » équivalente à `--dry-run` ;
+- le choix du modèle dans un menu (liste rafraîchie au démarrage) et un champ « Contexte » pour ajuster `num_ctx` sans ligne de commande — utile sur un petit GPU, où 8 192 est un bon point de départ ;
+- un bouton « Nouvelle conversation » équivalent à `/clear`.
+
+Tkinter fait partie de l'installateur Python standard sous Windows ; si la fenêtre ne démarre pas, Python a été installé sans le composant tcl/tk. Le message indiqué le dit, et la CLI reste utilisable.
+
 ### Mode une seule question
 
 ```powershell
@@ -121,7 +138,7 @@ cd agent
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Les tests couvrent la calculatrice, les conversions, le confinement des fichiers, la boucle agent et le client HTTP (avec un faux serveur). Le pont SolidWorks n'est pas exécutable dans l'environnement de test Linux ; son comportement doit être validé sur une machine Windows avec SolidWorks, idéalement sur une copie de document.
+Les tests couvrent la calculatrice, les conversions, le confinement des fichiers, la boucle agent, le client HTTP (avec un faux serveur) et l'interface graphique (présentation des appels, mécanisme de confirmation). La fenêtre Tkinter elle-même n'est pas ouverte en test, faute d'écran. Le pont SolidWorks n'est pas exécutable dans l'environnement de test Linux ; son comportement doit être validé sur une machine Windows avec SolidWorks, idéalement sur une copie de document.
 
 ## Dépannage
 
@@ -130,3 +147,4 @@ Les tests couvrent la calculatrice, les conversions, le confinement des fichiers
 - **Le modèle répète un outil en boucle** : augmentez `--max-steps` avec prudence, ou reformulez la demande ; l'agent s'arrête après 12 étapes par défaut.
 - **SolidWorks injoignable** : vérifiez que SolidWorks tourne, que Python est 64 bits et que les deux processus ont le même niveau de droits.
 - **Script refusé** : les paramètres de sécurité de SolidWorks peuvent bloquer `RunScript`. Testez d'abord un script minimal qui affiche un message.
+- **La fenêtre Tkinter ne démarre pas** : Python a été installé sans le composant tcl/tk. Réinstallez Python en cochant cette option, ou utilisez `run.py` en ligne de commande.
