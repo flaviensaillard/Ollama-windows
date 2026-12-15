@@ -65,6 +65,11 @@ jobs:
         shell: bash
         run: git apply ../feat-full-french-zai-reasoning.patch
 
+      - name: Fix z.ai 1214 v9 (no reasoning replay + sanitize retry)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-zai-v9-messages.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
