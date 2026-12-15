@@ -1,0 +1,619 @@
+"""Pont COM entre l'agent et SolidWorks.
+
+Le module utilise ``pywin32`` (``win32com.client``) et le type library
+``SldWorks.Application``. Il privilégie des appels stables et largement
+utilisés : ``OpenDoc7`` pour l'ouverture en lecture seule,
+``CreateMassProperty`` pour les propriétés de masse et ``SaveAs2`` pour
+l'export STEP.
+
+Points importants :
+* les unités internes de l'API sont généralement métriques (m, kg, m²,
+  kg·m²) ; l'outil de conversion d'unités de l'agent les traduit ;
+* l'ouverture d'un document se fait en lecture seule par défaut ;
+* aucune sauvegarde automatique n'est déclenchée par l'agent ;
+* un client COM ne doit pas faire tourner plusieurs commandes simultanément ;
+  c'est pourquoi le pont est protégé par un verrou.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+DOCUMENT_TYPES = {
+    ".sldprt": 1,  # swDocPART
+    ".sldasm": 2,  # swDocASSEMBLY
+    ".slddrw": 3,  # swDocDRAWING
+}
+
+DOCUMENT_TYPE_NAMES = {1: "part", 2: "assembly", 3: "drawing"}
+
+
+class SolidWorksError(RuntimeError):
+    """Erreur générale du pont SolidWorks."""
+
+
+class SolidWorksUnavailable(SolidWorksError):
+    """SolidWorks n'est pas installé, pas démarré ou inaccessible."""
+
+
+class SolidWorksBridge:
+    """Connexion paresseuse à une instance de SolidWorks."""
+
+    def __init__(self) -> None:
+        self._app: Any = None
+        self._lock = threading.RLock()
+        self._connected = False
+
+    @property
+    def connected(self) -> bool:
+        return self._app is not None
+
+    def connect(self) -> Any:
+        """Connecte l'agent à SolidWorks, en relançant une session si nécessaire."""
+
+        with self._lock:
+            if self._app is not None:
+                return self._app
+
+            try:
+                import pythoncom  # type: ignore
+                import win32com.client  # type: ignore
+            except ImportError as exc:  # pragma: no cover - dépend de l'OS
+                raise SolidWorksUnavailable(
+                    "Le module pywin32 n'est pas installé. Lancez "
+                    "'pip install -r requirements.txt' dans l'environnement "
+                    "de l'agent."
+                ) from exc
+
+            # SolidWorks est une application COM locale. CoInitialize est
+            # nécessaire si le pont est utilisé depuis un thread dédié.
+            try:
+                pythoncom.CoInitialize()
+            except Exception:
+                pass
+
+            app = None
+            attached = False
+            try:
+                try:
+                    app = win32com.client.GetActiveObject("SldWorks.Application")
+                    attached = True
+                except Exception:
+                    app = win32com.client.Dispatch("SldWorks.Application")
+                    attached = False
+            except Exception as exc:
+                raise SolidWorksUnavailable(
+                    "SolidWorks n'est pas installé ou n'a pas pu être démarré. "
+                    "Vérifiez que SolidWorks est installé, puis lancez-le "
+                    "au moins une fois."
+                ) from exc
+
+            if app is None:
+                raise SolidWorksUnavailable("SolidWorks n'a renvoyé aucune application.")
+
+            # Force l'affichage si l'agent a dû lancer une session neuve.
+            if not attached:
+                try:
+                    app.Visible = True
+                except Exception:
+                    pass
+
+            try:
+                revision = str(app.RevisionNumber)
+            except Exception as exc:
+                raise SolidWorksUnavailable(
+                    "SolidWorks a répondu, mais sa version n'a pas pu être lue."
+                ) from exc
+
+            self._app = app
+            self._connected = True
+            return app
+
+    def disconnect(self) -> None:
+        """Oublie la référence COM sans quitter SolidWorks."""
+
+        with self._lock:
+            self._app = None
+            self._connected = False
+
+    def _require_app(self) -> Any:
+        if not self.connected:
+            self.connect()
+        if self._app is None:  # pragma: no cover - defensive
+            raise SolidWorksUnavailable("Aucune session SolidWorks active.")
+        return self._app
+
+    @staticmethod
+    def document_type(path: str | Path) -> int:
+        suffix = Path(path).suffix.lower()
+        if suffix not in DOCUMENT_TYPES:
+            raise SolidWorksError(
+                f"Extension non reconnue : {suffix!r}. "
+                "Formats acceptés : .sldprt, .sldasm, .slddrw."
+            )
+        return DOCUMENT_TYPES[suffix]
+
+    def list_documents(self) -> List[Dict[str, Any]]:
+        """Liste les documents ouverts dans la session SolidWorks."""
+
+        app = self._require_app()
+        documents: List[Dict[str, Any]] = []
+        active = self._active_document(app)
+        active_title = None
+        if active is not None:
+            try:
+                active_title = str(active.GetTitle())
+            except Exception:
+                active_title = None
+
+        document = self._get_first_document(app)
+        while document is not None:
+            try:
+                title = str(document.GetTitle())
+                documents.append(
+                    {
+                        "title": title,
+                        "path": str(document.GetPathName() or ""),
+                        "type": DOCUMENT_TYPE_NAMES.get(document.GetType(), "unknown"),
+                        "active": title == active_title,
+                    }
+                )
+            except Exception:
+                # Un document peut être dans un état transitoire : on ignore
+                # l'entrée plutôt que de casser toute la liste.
+                pass
+            try:
+                document = document.GetNext()
+            except Exception:
+                break
+        return documents
+
+    @staticmethod
+    def _get_first_document(app: Any) -> Any:
+        try:
+            return app.GetFirstDocument()
+        except TypeError:
+            return app.GetFirstDocument
+
+    @staticmethod
+    def _active_document(app: Any) -> Any:
+        try:
+            return app.ActiveDoc
+        except Exception:
+            return None
+
+    def _find_document(self, document: Optional[str] = None) -> Any:
+        app = self._require_app()
+        if document is None:
+            active = self._active_document(app)
+            if active is None:
+                raise SolidWorksError(
+                    "Aucun document actif dans SolidWorks. Ouvrez une pièce "
+                    "puis relancez la demande."
+                )
+            return active
+
+        wanted = str(document).strip()
+        if not wanted:
+            return self._find_document(None)
+
+        candidates = self.list_documents()
+        wanted_normalized = os.path.normcase(os.path.abspath(wanted))
+        for item in candidates:
+            if item["title"] == wanted:
+                return self._document_by_title(app, wanted)
+        for item in candidates:
+            if item["path"] and os.path.normcase(os.path.abspath(item["path"])) == wanted_normalized:
+                return self._document_by_title(app, item["title"])
+        for item in candidates:
+            if item["path"] and Path(item["path"]).name == wanted:
+                return self._document_by_title(app, item["title"])
+
+        raise SolidWorksError(
+            f"Document introuvable : {wanted!r}. Documents ouverts : "
+            + ", ".join(item["title"] for item in candidates)
+            + "."
+        )
+
+    @staticmethod
+    def _document_by_title(app: Any, title: str) -> Any:
+        # SolidWorks identifie un document par son titre ; l'objet retourné
+        # par ActiveDoc après activation est celui que l'on veut.
+        try:
+            app.ActivateDoc3(title, False, 0, 0)
+        except Exception as exc:
+            # Le document peut déjà être actif ; dans ce cas, ActiveDoc
+            # suffit.
+            try:
+                active = app.ActiveDoc
+            except Exception:
+                active = None
+            if active is not None and str(active.GetTitle()) == title:
+                return active
+            raise SolidWorksError(
+                f"Impossible d'activer le document {title!r} : {exc}"
+            ) from exc
+        try:
+            active = app.ActiveDoc
+        except Exception as exc:
+            raise SolidWorksError(
+                f"Impossible de récupérer le document actif : {exc}"
+            ) from exc
+        if active is None or str(active.GetTitle()) != title:
+            raise SolidWorksError(
+                f"SolidWorks n'a pas activé le document demandé : {title!r}."
+            )
+        return active
+
+    def open_document(self, path: str | Path) -> Any:
+        """Ouvre une pièce/assemblage en lecture seule."""
+
+        app = self._require_app()
+        resolved = Path(path).expanduser().resolve()
+        if not resolved.exists():
+            raise FileNotFoundError(f"Fichier introuvable : {resolved}")
+        if not resolved.is_file():
+            raise IsADirectoryError(f"Le chemin pointe vers un répertoire : {resolved}")
+
+        doc_type = self.document_type(resolved)
+        try:
+            spec = app.GetOpenDocSpec(str(resolved))
+        except Exception as exc:
+            raise SolidWorksError(
+                "Cette version de SolidWorks n'expose pas GetOpenDocSpec(). "
+                "Ouvrez le document manuellement."
+            ) from exc
+
+        try:
+            spec.DocumentType = doc_type
+            spec.ReadOnly = True
+            spec.Silent = True
+        except Exception:
+            pass
+
+        document = None
+        try:
+            document = app.OpenDoc7(spec)
+        except Exception as exc:
+            raise SolidWorksError(
+                f"Ouverture de {resolved.name} impossible : {exc}"
+            ) from exc
+
+        if document is None:
+            code = getattr(spec, "Error", None)
+            raise SolidWorksError(
+                f"Ouverture de {resolved.name} refusée par SolidWorks "
+                f"(code {code}). Le fichier est peut-être verrouillé ou "
+                "ouvert dans Another session."
+            )
+        return document
+
+    def inspect_document(
+        self,
+        document: Optional[str] = None,
+        *,
+        include_components: bool = True,
+        include_inertia: bool = True,
+    ) -> Dict[str, Any]:
+        """Renvoie masse, volume, centre de masse et inertie d'un document."""
+
+        doc = self._find_document(document)
+        if doc is None:
+            raise SolidWorksError("Document introuvable.")
+
+        extension = doc.Extension
+        try:
+            mass_property = extension.CreateMassProperty()
+        except Exception as exc:
+            raise SolidWorksError(
+                "Cette version de SolidWorks n'expose pas IMassProperty "
+                "(CreateMassProperty)."
+            ) from exc
+
+        if mass_property is None:
+            raise SolidWorksError("SolidWorks n'a renvoyé aucun objet de masse.")
+
+        # True demande des unités système MKS (m, kg, m², kg·m²). Si la
+        # propriété n'est pas disponible, on continue avec les unités par
+        # défaut et on l'indique dans le rapport.
+        units_forced = False
+        try:
+            mass_property.UseSystemUnits = True
+            units_forced = True
+        except Exception:
+            pass
+
+        try:
+            volume_m3 = float(mass_property.Volume)
+            surface_m2 = float(mass_property.SurfaceArea)
+            mass_kg = float(mass_property.Mass)
+            density = float(mass_property.Density)
+            center = tuple(float(v) for v in mass_property.CenterOfMass)
+        except Exception as exc:
+            raise SolidWorksError(
+                f"Propriétés de masse illisibles : {exc}"
+            ) from exc
+
+        if len(center) != 3:
+            raise SolidWorksError(
+                "Le centre de masse renvoyé par SolidWorks ne contient pas 3 coordonnées."
+            )
+
+        principal: Optional[List[float]] = None
+        if include_inertia:
+            try:
+                principal = [float(v) for v in mass_property.PrincipleMomentsOfInertia]
+            except Exception:
+                principal = None
+
+        components: Dict[str, Any] = {"count": 0, "names": []}
+        is_assembly = False
+        try:
+            is_assembly = doc.GetType() == 2
+        except Exception:
+            pass
+
+        if include_components and is_assembly:
+            try:
+                raw = doc.GetComponents(False)
+                if raw is None:
+                    components = {"count": None, "names": []}
+                else:
+                    names = [str(getattr(item, "Name", item)) for item in raw]
+                    components = {"count": len(names), "names": names[:100]}
+            except Exception:
+                components = {"count": None, "names": []}
+
+        notes: List[str] = []
+        if density == 1000.0:
+            notes.append(
+                "Densité = 1000 kg/m³ : si aucun matériau n'est attribué à la "
+                "pièce, SolidWorks utilise cette valeur par défaut (eau)."
+            )
+        if is_assembly:
+            notes.append(
+                "Pour un assemblage, les composants légers ou non chargés "
+                "peuvent ne pas contribuer à la masse. Résolvez les composants "
+                "légères dans SolidWorks si nécessaire."
+            )
+        if mass_kg == 0.0:
+            notes.append(
+                "La masse est nulle : le document ne contient peut-être aucun "
+                "corps solide ou son matériau n'est pas défini."
+            )
+        if not units_forced:
+            notes.append(
+                "La propriété UseSystemUnits n'a pas pu être forcée ; les "
+                "unités renvoyées peuvent dépendre du document."
+            )
+
+        return {
+            "ok": True,
+            "document": {
+                "title": str(doc.GetTitle()),
+                "path": str(doc.GetPathName() or ""),
+                "type": DOCUMENT_TYPE_NAMES.get(doc.GetType(), "unknown"),
+            },
+            "mass_properties": {
+                "mass_kg": mass_kg,
+                "mass_g": mass_kg * 1e3,
+                "volume_mm3": volume_m3 * 1e9,
+                "volume_cm3": volume_m3 * 1e6,
+                "surface_area_mm2": surface_m2 * 1e6,
+                "density_kg_m3": density,
+                "center_of_mass_mm": {
+                    "x": center[0] * 1e3,
+                    "y": center[1] * 1e3,
+                    "z": center[2] * 1e3,
+                },
+                "principal_moments_kg_m2": principal,
+                "principal_moments_kg_mm2": (
+                    [value * 1e6 for value in principal] if principal else None
+                ),
+            },
+            "components": components,
+            "notes": notes,
+        }
+
+    def export_step(
+        self,
+        document: Optional[str] = None,
+        output_path: Optional[str | Path] = None,
+        *,
+        overwrite: bool = False,
+        default_directory: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        """Exporte une pièce ou un assemblage en STEP.
+
+        L'export ne modifie pas le document source. Il utilise la
+        configuration active et l'état de chargement actuel des composants.
+        """
+
+        doc = self._find_document(document)
+        if doc is None:
+            raise SolidWorksError("Document introuvable.")
+
+        app = self._require_app()
+        self._activate_document(app, doc)
+
+        if output_path is None:
+            if default_directory is None:
+                raise ValueError("Un répertoire de destination est requis.")
+            title = str(doc.GetTitle()).strip() or "piece"
+            safe_title = "".join(
+                char if char.isalnum() or char in "-_." else "_" for char in title
+            )
+            output_path = default_directory / f"{safe_title}.step"
+        else:
+            output_path = Path(output_path).expanduser()
+
+        if output_path.suffix.lower() not in {".step", ".stp"}:
+            output_path = output_path.with_suffix(".step")
+        output_path = output_path.resolve()
+
+        if output_path.exists() and not overwrite:
+            raise FileExistsError(
+                f"Le fichier existe déjà : {output_path}. Utilisez overwrite=true "
+                "pour l'écraser."
+            )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        errors = _variant_int32(0)
+        warnings = _variant_int32(0)
+        nothing = _variant_dispatch(None)
+        add_prefix = _variant_bool(False)
+
+        try:
+            success = doc.Extension.SaveAs2(
+                str(output_path),
+                0,
+                1,
+                nothing,
+                "",
+                add_prefix,
+                errors,
+                warnings,
+            )
+        except Exception as exc:
+            raise SolidWorksError(
+                f"Export STEP impossible : {exc}. Vérifiez que le document "
+                "est actif et que tous les composants sont chargés."
+            ) from exc
+
+        size = output_path.stat().st_size if output_path.exists() else 0
+        if success is False or size == 0:
+            error_code = getattr(errors, "value", None)
+            warning_code = getattr(warnings, "value", None)
+            raise SolidWorksError(
+                "SolidWorks n'a pas produit le fichier STEP "
+                f"(code erreur : {error_code}, avertissement : {warning_code})."
+            )
+
+        return {
+            "ok": True,
+            "path": str(output_path),
+            "size_bytes": size,
+            "format": "STEP (profil défini par les options SolidWorks)",
+            "note": (
+                "L'export utilise la configuration active et l'état de "
+                "chargement actuel. STEP contient la géométrie, pas l'historique "
+                "de fonctionnalités."
+            ),
+        }
+
+    @staticmethod
+    def _activate_document(app: Any, doc: Any) -> None:
+        title = str(doc.GetTitle())
+        try:
+            app.ActivateDoc3(title, False, 0, 0)
+        except Exception:
+            pass
+        active = None
+        try:
+            active = app.ActiveDoc
+        except Exception:
+            pass
+        if active is not None and str(active.GetTitle()) != title:
+            raise SolidWorksError(
+                f"{title!r} n'est pas le document actif ; SolidWorks exige "
+                "le document actif pour un export neutre."
+            )
+
+    def run_script(self, script_path: str | Path) -> Dict[str, Any]:
+        """Exécute un script VBScript/JScript via l'API RunScript."""
+
+        app = self._require_app()
+        path = Path(script_path).expanduser().resolve()
+        if not path.exists():
+            raise FileNotFoundError(f"Script introuvable : {path}")
+        if not path.is_file():
+            raise IsADirectoryError(f"Le chemin pointe vers un répertoire : {path}")
+
+        try:
+            app.RunScript(str(path))
+        except Exception as exc:
+            raise SolidWorksError(
+                f"Exécution du script impossible : {exc}. Vérifiez les "
+                "paramètres de sécurité des macros dans SolidWorks."
+            ) from exc
+
+        return {
+            "ok": True,
+            "script_path": str(path),
+            "note": (
+                "RunScript ne renvoie pas de code de sortie : vérifiez le "
+                "document ou regardez les éventuelles fenêtres de SolidWorks."
+            ),
+        }
+
+    def status(self) -> Dict[str, Any]:
+        app = self._require_app()
+        try:
+            revision = str(app.RevisionNumber)
+        except Exception:
+            revision = "inconnue"
+        capabilities = {
+            "open_documents": hasattr(app, "OpenDoc7"),
+            "get_open_doc_spec": hasattr(app, "GetOpenDocSpec"),
+            "run_script": hasattr(app, "RunScript"),
+        }
+        active = self._active_document(app)
+        if active is not None:
+            try:
+                capabilities["mass_properties"] = hasattr(
+                    active.Extension, "CreateMassProperty"
+                )
+                capabilities["step_export"] = hasattr(active.Extension, "SaveAs2")
+            except Exception:
+                capabilities["mass_properties"] = None
+                capabilities["step_export"] = None
+        else:
+            capabilities["mass_properties"] = None
+            capabilities["step_export"] = None
+
+        try:
+            visible = bool(app.Visible)
+        except Exception:
+            visible = None
+
+        return {
+            "ok": True,
+            "connected": True,
+            "revision": revision,
+            "visible": visible,
+            "open_document_count": len(self.list_documents()),
+            "capabilities": capabilities,
+        }
+
+
+def _variant_int32(initial: int) -> Any:
+    try:
+        import pythoncom  # type: ignore
+        import win32com.client  # type: ignore
+
+        return win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, initial)
+    except Exception:  # pragma: no cover - import lazy
+        return initial
+
+
+def _variant_bool(value: bool) -> Any:
+    try:
+        import pythoncom  # type: ignore
+        import win32com.client  # type: ignore
+
+        return win32com.client.VARIANT(pythoncom.VT_BOOL, value)
+    except Exception:  # pragma: no cover - import lazy
+        return value
+
+
+def _variant_dispatch(value: Any) -> Any:
+    try:
+        import pythoncom  # type: ignore
+        import win32com.client  # type: ignore
+
+        return win32com.client.VARIANT(pythoncom.VT_DISPATCH, value)
+    except Exception:  # pragma: no cover - import lazy
+        return value
