@@ -106,6 +106,20 @@ def main() -> int:
             print(f"  Extension         EXC {type(exc).__name__}: {exc}")
 
     print()
+    print("Registre COM (objets énumérables) :")
+    try:
+        import pythoncom  # type: ignore
+
+        context = pythoncom.CreateBindCtx(0)
+        for moniker in pythoncom.GetRunningObjectTable():
+            try:
+                print(f"  {moniker.GetDisplayName(context, None)}")
+            except Exception as exc:  # noqa: BLE001
+                print(f"  (moniker illisible : {type(exc).__name__})")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  inaccessible ({type(exc).__name__}: {exc})")
+
+    print()
     print("Types de document : 1=pièce, 2=assemblage, 3=feuille de dessin.")
     return 0
 
