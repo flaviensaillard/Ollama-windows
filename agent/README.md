@@ -53,6 +53,8 @@ Commandes disponibles :
 
 Tkinter fait partie de l'installateur Python standard sous Windows ; si la fenêtre ne démarre pas, Python a été installé sans le composant tcl/tk. Le message indiqué le dit, et la CLI reste utilisable.
 
+`start-gui.bat`, dans le dossier `agent\`, fait la même chose en un double-clic : il vérifie que `.venv` existe, lance l'interface, et garde la fenêtre de console ouverte si une erreur se produit.
+
 ### Mode une seule question
 
 ```powershell
