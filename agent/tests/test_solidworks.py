@@ -37,9 +37,11 @@ class FakeDocument:
         extension=None,
         mass=None,
         error=None,
+        path=r"C:\MesPieces\Pièce.SLDPRT",
     ):
         self._title = title
         self._doc_type = doc_type
+        self._path = path
         self.Extension = (
             extension if extension is not None else FakeExtension(mass_property=mass)
         )
@@ -50,7 +52,7 @@ class FakeDocument:
         return self._title
 
     def GetPathName(self):
-        return r"C:\MesPieces\Pièce.SLDPRT"
+        return self._path
 
     def GetType(self):
         return self._doc_type
@@ -232,3 +234,13 @@ def test_open_document_signale_les_deux_echecs(tmp_path):
     assert "GetOpenDocSpec" in message
     assert "OpenDoc6" in message
     assert "refus" in message
+
+
+def test_open_document_reutilise_le_document_deja_actif(tmp_path):
+    path = tmp_path / "Pièce.SLDPRT"
+    path.write_text("")
+    document = FakeDocument(mass=FakeMassProperty(), path=str(path))
+    bridge = sw.SolidWorksBridge()
+    bridge._app = FakeApplication(document)
+
+    assert bridge.open_document(path) is document

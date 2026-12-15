@@ -124,9 +124,18 @@ class SolidWorksBridge:
     def _require_app(self) -> Any:
         if not self.connected:
             self.connect()
-        if self._app is None:  # pragma: no cover - defensive
+        app = self._app
+        if app is None:  # pragma: no cover - defensive
             raise SolidWorksUnavailable("Aucune session SolidWorks active.")
-        return self._app
+        # Un redémarrage de SolidWorks invalide le proxy COM : l'appel suivant
+        # échouerait. On vérifie l'état de l'instance et on reconnecte si besoin.
+        try:
+            app.RevisionNumber
+        except Exception:
+            self.disconnect()
+            self.connect()
+            app = self._app
+        return app
 
     @staticmethod
     def document_type(path: str | Path) -> int:
@@ -277,6 +286,18 @@ class SolidWorksBridge:
             raise IsADirectoryError(f"Le chemin pointe vers un répertoire : {resolved}")
 
         doc_type = self.document_type(resolved)
+
+        # Si le document est déjà ouvert et actif, on le réutilise plutôt que
+        # de le rouvrir (SolidWorks verrouille un fichier par instance).
+        active = self._active_document(app)
+        if active is not None:
+            try:
+                active_path = active.GetPathName()
+                if active_path and os.path.normcase(os.path.abspath(str(active_path))) == os.path.normcase(str(resolved)):
+                    return active
+            except Exception:
+                pass
+
         spec = None
         spec_error = None
         try:
