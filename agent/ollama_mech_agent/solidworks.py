@@ -46,6 +46,8 @@ class SolidWorksBridge:
         self._app: Any = None
         self._lock = threading.RLock()
         self._connected = False
+        self._active_document_error: Optional[str] = None
+        self._enumeration_error: Optional[str] = None
 
     @property
     def connected(self) -> bool:
@@ -149,7 +151,11 @@ class SolidWorksBridge:
             except Exception:
                 active_title = None
 
-        document = self._get_first_document(app)
+        try:
+            document = app.GetFirstDocument()
+        except Exception as exc:
+            document = None
+            self._enumeration_error = f"{type(exc).__name__}: {exc}"
         while document is not None:
             try:
                 title = str(document.GetTitle())
@@ -188,25 +194,13 @@ class SolidWorksBridge:
                     pass
         return documents
 
-    @staticmethod
-    def _get_first_document(app: Any) -> Any:
-        """Premier document de la session, ou ``None`` si l'API d'énumération
-        n'est pas exposée par cette version de SolidWorks."""
-        try:
-            return app.GetFirstDocument()
-        except TypeError:
-            # Certains wrappers exposent l'appel de liste comme attribut.
-            return app.GetFirstDocument
-        except Exception:
-            # Méthode absente du typelib (version récente, wrapper périmé) :
-            # l'appelant se replie sur le document actif.
-            return None
-
-    @staticmethod
-    def _active_document(app: Any) -> Any:
+    def _active_document(self, app: Any) -> Any:
+        """Document actif, ou ``None`` ; l'erreur éventuelle est conservée
+        pour que ``sw_status`` puisse la rendre visible."""
         try:
             return app.ActiveDoc
-        except Exception:
+        except Exception as exc:
+            self._active_document_error = f"{type(exc).__name__}: {exc}"
             return None
 
     def _find_document(self, document: Optional[str] = None) -> Any:
@@ -643,6 +637,12 @@ class SolidWorksBridge:
         }
         active = self._active_document(app)
         active_type = None
+        active_title = None
+        if active is not None:
+            try:
+                active_title = str(active.GetTitle())
+            except Exception:
+                active_title = None
         if active is not None:
             try:
                 active_type = int(active.GetType())
@@ -672,6 +672,9 @@ class SolidWorksBridge:
             "visible": visible,
             "open_document_count": self._safe_document_count(),
             "active_document_type": active_type,
+            "active_document_title": active_title,
+            "active_document_error": self._active_document_error,
+            "enumeration_error": self._enumeration_error,
             "capabilities": capabilities,
         }
 

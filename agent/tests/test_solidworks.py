@@ -68,12 +68,15 @@ class FakeApplication:
     RevisionNumber = "2026"
     Visible = True
 
-    def __init__(self, document, enumeration=True):
+    def __init__(self, document, enumeration=True, active_doc_error=None):
         self._document = document
         self._enumeration = enumeration
+        self._active_doc_error = active_doc_error
 
     @property
     def ActiveDoc(self):
+        if self._active_doc_error is not None:
+            raise AttributeError(self._active_doc_error)
         return self._document
 
     @property
@@ -176,3 +179,14 @@ def test_status_reste_utilisable_sans_enumerations():
     assert status["open_document_count"] == 1
     assert status["capabilities"]["mass_properties"] is True
     assert status["capabilities"]["document_enumeration"] is False
+
+
+def test_status_rend_l_erreur_du_document_actif():
+    bridge = sw.SolidWorksBridge()
+    bridge._app = FakeApplication(None, active_doc_error="ActiveDoc indisponible")
+
+    status = bridge.status()
+
+    assert status["active_document_title"] is None
+    assert status["active_document_error"] == "AttributeError: ActiveDoc indisponible"
+    assert status["open_document_count"] == 0
