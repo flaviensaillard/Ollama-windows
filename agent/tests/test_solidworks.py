@@ -244,3 +244,14 @@ def test_open_document_reutilise_le_document_deja_actif(tmp_path):
     bridge._app = FakeApplication(document)
 
     assert bridge.open_document(path) is document
+
+
+def test_inspect_document_nomme_le_type_en_echec():
+    document = FakeDocument(
+        extension=FakeExtension(error=AttributeError("CreateMassProperty")),
+        mass=None,
+        error=RuntimeError("refus"),
+    )
+    with pytest.raises(sw.SolidWorksError) as excinfo:
+        make_bridge(document).inspect_document()
+    assert "type pièce" in str(excinfo.value)

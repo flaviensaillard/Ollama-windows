@@ -415,7 +415,17 @@ class SolidWorksBridge:
                 "assemblage, puis relancez la demande."
             )
 
-        mass_property = self._create_mass_property(doc)
+        try:
+            mass_property = self._create_mass_property(doc)
+        except SolidWorksError as exc:
+            kind = {1: "pièce", 2: "assemblage", 3: "feuille de dessin"}.get(
+                document_kind, "inconnu"
+            )
+            raise SolidWorksError(
+                f"{exc} Document actif de type {kind}. Masse et volume ne sont "
+                "définis que sur les pièces et les assemblages ; un plan de "
+                "dessin 2D n'en possède pas."
+            ) from exc
 
         if mass_property is None:
             raise SolidWorksError("SolidWorks n'a renvoyé aucun objet de masse.")
