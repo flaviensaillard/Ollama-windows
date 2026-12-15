@@ -169,14 +169,38 @@ class SolidWorksBridge:
                 document = document.GetNext()
             except Exception:
                 break
+
+        # Repli : si l'énumération n'est pas disponible, au moins le document
+        # actif doit apparaître dans la liste.
+        if active is not None and active_title is not None:
+            known = {item["title"] for item in documents}
+            if active_title not in known:
+                try:
+                    documents.append(
+                        {
+                            "title": active_title,
+                            "path": str(active.GetPathName() or ""),
+                            "type": DOCUMENT_TYPE_NAMES.get(int(active.GetType()), "unknown"),
+                            "active": True,
+                        }
+                    )
+                except Exception:
+                    pass
         return documents
 
     @staticmethod
     def _get_first_document(app: Any) -> Any:
+        """Premier document de la session, ou ``None`` si l'API d'énumération
+        n'est pas exposée par cette version de SolidWorks."""
         try:
             return app.GetFirstDocument()
         except TypeError:
+            # Certains wrappers exposent l'appel de liste comme attribut.
             return app.GetFirstDocument
+        except Exception:
+            # Méthode absente du typelib (version récente, wrapper périmé) :
+            # l'appelant se replie sur le document actif.
+            return None
 
     @staticmethod
     def _active_document(app: Any) -> Any:
@@ -598,6 +622,13 @@ class SolidWorksBridge:
             ),
         }
 
+    def _safe_document_count(self) -> Optional[int]:
+        """Nombre de documents ouverts, ``None`` si l'énumération échoue."""
+        try:
+            return len(self.list_documents())
+        except SolidWorksError:
+            return None
+
     def status(self) -> Dict[str, Any]:
         app = self._require_app()
         try:
@@ -608,6 +639,7 @@ class SolidWorksBridge:
             "open_documents": hasattr(app, "OpenDoc7"),
             "get_open_doc_spec": hasattr(app, "GetOpenDocSpec"),
             "run_script": hasattr(app, "RunScript"),
+            "document_enumeration": hasattr(app, "GetFirstDocument"),
         }
         active = self._active_document(app)
         active_type = None
@@ -638,7 +670,7 @@ class SolidWorksBridge:
             "connected": True,
             "revision": revision,
             "visible": visible,
-            "open_document_count": len(self.list_documents()),
+            "open_document_count": self._safe_document_count(),
             "active_document_type": active_type,
             "capabilities": capabilities,
         }

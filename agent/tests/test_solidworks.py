@@ -68,15 +68,19 @@ class FakeApplication:
     RevisionNumber = "2026"
     Visible = True
 
-    def __init__(self, document):
+    def __init__(self, document, enumeration=True):
         self._document = document
+        self._enumeration = enumeration
 
     @property
     def ActiveDoc(self):
         return self._document
 
+    @property
     def GetFirstDocument(self):
-        return None
+        if not self._enumeration:
+            raise AttributeError("SldWorks.Application.GetFirstDocument")
+        return lambda: None
 
 
 def make_bridge(document):
@@ -149,4 +153,26 @@ def test_status_rend_le_type_et_les_caps():
     assert status["connected"] is True
     assert status["active_document_type"] == 1
     assert status["capabilities"]["mass_properties"] is True
-    assert status["open_document_count"] == 0
+    # Le document actif figure dans la liste même si l'énumération ne renvoie rien.
+    assert status["open_document_count"] == 1
+
+def test_list_documents_replie_sur_le_document_actif():
+    bridge = sw.SolidWorksBridge()
+    bridge._app = FakeApplication(FakeDocument(mass=FakeMassProperty()), enumeration=False)
+
+    documents = bridge.list_documents()
+
+    assert [item["title"] for item in documents] == ["Pièce.SLDPRT"]
+    assert documents[0]["active"] is True
+
+
+def test_status_reste_utilisable_sans_enumerations():
+    bridge = sw.SolidWorksBridge()
+    bridge._app = FakeApplication(FakeDocument(mass=FakeMassProperty()), enumeration=False)
+
+    status = bridge.status()
+
+    assert status["connected"] is True
+    assert status["open_document_count"] == 1
+    assert status["capabilities"]["mass_properties"] is True
+    assert status["capabilities"]["document_enumeration"] is False

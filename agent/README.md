@@ -148,5 +148,6 @@ Les tests couvrent la calculatrice, les conversions, le confinement des fichiers
 - **HTTP 400 / « outils »** : le modèle ne prend pas en charge le tool calling. Choisissez un modèle récent marqué `tools`.
 - **Le modèle répète un outil en boucle** : augmentez `--max-steps` avec prudence, ou reformulez la demande ; l'agent s'arrête après 12 étapes par défaut.
 - **SolidWorks injoignable** : vérifiez que SolidWorks tourne, que Python est 64 bits et que les deux processus ont le même niveau de droits.
+- **`sw_status` ne compte qu'un document alors que plusieurs sont ouverts** : l'API d'énumération (`GetFirstDocument`) n'est pas exposée par cette version ; l'agent se limite au document actif, qui est bien celui qui est affiché.
 - **Script refusé** : les paramètres de sécurité de SolidWorks peuvent bloquer `RunScript`. Testez d'abord un script minimal qui affiche un message.
 - **La fenêtre Tkinter ne démarre pas** : Python a été installé sans le composant tcl/tk. Réinstallez Python en cochant cette option, ou utilisez `run.py` en ligne de commande.
