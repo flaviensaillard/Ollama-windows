@@ -130,6 +130,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v16.patch
 
+      - name: fix-audit-v17 (chaines de sources de vues + read_guidance force)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v17.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
