@@ -110,6 +110,11 @@ jobs:
         shell: bash
         run: git apply ../feat-bible-digest.patch
 
+      - name: feat-normes-bible (section read_guidance normes + ISO129 tag)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../feat-normes-bible.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
