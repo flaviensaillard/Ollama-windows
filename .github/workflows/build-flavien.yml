@@ -90,6 +90,11 @@ jobs:
         shell: bash
         run: git apply ../fix-drop-groq-tpm.patch
 
+      - name: fix-audit-extraction-v11 (flag IView + attente fournisseur)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-extraction-v11.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
