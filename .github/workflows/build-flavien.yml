@@ -105,6 +105,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v13-model-fallback.patch
 
+      - name: feat-bible-digest (invite agent + normes vérifiées)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../feat-bible-digest.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
