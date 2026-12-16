@@ -145,6 +145,11 @@ jobs:
         shell: bash
         run: git apply ../feat-audit-v19.patch
 
+      - name: fix-audit-v20 (probe editing_sketch + avis honnête + OUI/NON)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v20.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
