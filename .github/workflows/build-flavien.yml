@@ -95,6 +95,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-extraction-v11.patch
 
+      - name: fix-audit-v12 (1 vue + cote-par-cote + modele_ref)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v12-views-dims.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:

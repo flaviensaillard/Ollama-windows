@@ -1,0 +1,312 @@
+From 4b11909d48064dcd5b52789c43c577b3d34cb6b1 Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 11:00:07 +0000
+Subject: [PATCH] =?UTF-8?q?fix=20audit=20v12=20:1=20vue=20au=20lieu=20de11?=
+ =?UTF-8?q?=20+=20d=C3=A9tection=20cote-par-cote=20du=20=C3=98=20omis?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Retour live de l'utilisateur sur M-260061-4 pièce33 (PDF :66,00/10,00×2/
+M5×2 visibles, Ø extérieur volontairement oublié) :
+
+1. vues=11 →1 : GetViews() rend la FEUILLE en tête de chaque tableau + les
+   vues CACHÉES du document. skip_view() pur : visible is False → hors,
+   Type==1 (swDrawingSheet) → hors, Type illisible → idx0 (convention doc).
+   + GetVisible ajouté au CURATED IView.
+2. Ø omis non détecté (2 causes) :
+   a) règle PAR FEATURE (une cote affichée = feature entière OK) → passe à la
+      COTE PAR COTE : cotes_absentes[] + valeurs_mm[] par feature, dédupliquées
+      entre features (son cas : profondeur cotée, Ø absent → signalé) ;
+   b) ProfileFeature (esquisses) n'était plus sourcée → retirée de la noire
+      liste (les cotes d'esquisse doivent être réclamées).
+3. modèle référencé non résolu → ouverture en3 tentatives (OpenDoc6 byref /
+   OpenDoc60,0 / OpenDoc legacy) + champ modele_ref{chemin,source,erreur,kind}
+   pour diagnostiquer en live la prochaine fois.
+
+pytest97/97 (+4 : partiellement cotée, dédup, skip_view, esquisse sourcée),
+TC0, npm170/6 (= baseline).
+---
+ sidecar/sw_agent/tools/audit.py     | 117 ++++++++++++++++++++++------
+ sidecar/sw_agent/typeinfo.py        |   2 +-
+ sidecar/tests/test_audit_drawing.py |  42 +++++++++-
+ 3 files changed, 137 insertions(+), 24 deletions(-)
+
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index eeafb6c..3b989db 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -24,7 +24,9 @@ from sw_agent.registry import tool
+ # Types de features jamais signalés comme « manquantes » (références,
+ # esquisses, dossiers — soit non cotaables, soit non affichables sur un plan).
+ _SKIP_FEATURE_TYPES = frozenset({
+-    "ProfileFeature", "3DSketch", "RefPlane", "RefAxis", "RefPoint",
++    # ProfileFeature volontairement ABSENT : les cotes d'esquisse (Ø extérieur
++    # oublié sur le plan) doivent être sourcées — dédupliquées par FullName.
++    "3DSketch", "RefPlane", "RefAxis", "RefPoint",
+     "Origin", "Folder", "Notes", "CoordSys", "RefGeometry",
+ })
+ 
+@@ -41,6 +43,24 @@ def _mm(v: float) -> float:
+     return round(v * 1000.0, 3)
+ 
+ 
++def skip_view(idx: int, vtype, visible) -> bool:
++    """True = ne pas compter/coter cette entrée de GetViews().
++
++    - visible is False → vue cachée (le document en contient, le plan n'en montre pas) ;
++    - vtype == 1 → swDrawingSheet (la feuille est une « vue ») ;
++    - Type illisible → convention documentée : la feuille est la première de chaque
++      tableau de feuille (donc idx 0).
++    """
++    if visible is False:
++        return True
++    if vtype is not None:
++        try:
++            return int(vtype) == 1
++        except (TypeError, ValueError):
++            pass
++    return idx == 0
++
++
+ # --------------------------------------------------------------------------- #
+ # FONCTIONS PURES (détection)                                                  #
+ # --------------------------------------------------------------------------- #
+@@ -118,24 +138,41 @@ def analyze(dims: list[dict], features: list[dict], model_kind: str = "part") ->
+                 })
+                 break  # un résultat par total suffit
+ 
+-    #4) cotes du modèle absentes du plan (pièces uniquement)
++    #4) cotes du modèle absentes du plan (pièces uniquement) — COTE PAR COTE :
++    #    une feature partiellement cotée (ex : Ø extérieur oublié alors que la
++    #    profondeur est cotée) doit être signalée pour SA cote absente.
+     if model_kind == "part":
+         displayed = set(by_name)
++        seen_absent: set[str] = set()
+         for f in features:
+             if f.get("suppressed") or f["type"] in _SKIP_FEATURE_TYPES:
+                 continue
+-            f_dims = [n for n in f["dims"] if n]
+-            if not f_dims:
+-                continue  # feature sans cote modèle : rien à réclamer
+-            if any(n in displayed for n in f_dims):
++            f_names: list[str] = []
++            absent: list[dict] = []
++            for d in f["dims"]:
++                n = d["name"] if isinstance(d, dict) else d
++                if not n:
++                    continue
++                if n not in f_names:
++                    f_names.append(n)
++                if n in displayed or n in seen_absent:
++                    continue
++                seen_absent.add(n)
++                absent.append(d if isinstance(d, dict) else {"name": n, "value_mm": None})
++            if not f_names or not absent:
+                 continue
++            absent_names = [a["name"] for a in absent]
++            valeurs = [a.get("value_mm") for a in absent if a.get("value_mm") is not None]
+             findings_man.append({
+                 "feature": f["name"],
+                 "type_feature": f["type"],
+-                "cotes_modele": f_dims,
++                "cotes_modele": f_names,
++                "cotes_absentes": absent_names,
++                "valeurs_mm": valeurs,
+                 "explication": (
+-                    "le modèle porte ces cotes mais le plan ne les affiche pas "
+-                    "(indispensable à la réalisation)"
++                    "cote(s) du modèle absente(s) du plan : "
++                    + ", ".join(absent_names)
++                    + " (indispensable à la réalisation)"
+                 ),
+             })
+ 
+@@ -166,17 +203,28 @@ def _collect_dims(draw) -> tuple[list[dict], int, int, list[str]]:
+     for sheet in views:
+         if sheet is None:
+             continue
+-        for view in sheet:
++        for vi, view in enumerate(sheet):
+             if view is None:
+                 continue
+-            # v11 : SANS flag IView, le late-binding résout GetDisplayDimensions en
+-            # entier (symptôme P15) → TypeError à l'itération → vue perdue en silence
+-            # (vu en live : vues=2, erreurs=2, cotes=0).
++            # v12 : SANS flag IView, le late-binding résout GetDisplayDimensions en
++            # entier (symptôme P15) → TypeError à l'itération → vue perdue en silence.
+             typeinfo.flag_methods(view, "IView")
+-            n_views += 1
+             vname = "?"
+             try:
+                 vname = str(sw_get(view, "GetName2") or "")
++                # v12 : GetViews() rend la feuille en tête + les vues CACHÉES du
++                # document (live : 11 entrées pour 1 vue visible sur le plan).
++                try:
++                    vtype = sw_get(view, "Type")
++                except Exception:  # noqa: BLE001
++                    vtype = None
++                try:
++                    visible = sw_get(view, "GetVisible")
++                except Exception:  # noqa: BLE001
++                    visible = None
++                if skip_view(vi, vtype, visible):
++                    continue
++                n_views += 1
+                 arr = sw_get(view, "GetDisplayDimensions") or ()
+                 if not isinstance(arr, (list, tuple)):
+                     raise TypeError(f"GetDisplayDimensions → {type(arr).__name__} (flag IView ?)")
+@@ -240,7 +288,7 @@ def _collect_features(model) -> tuple[list[dict], int]:
+                 suppressed = bool(sw_get(f, "IsSuppressed"))
+             except Exception:  # noqa: BLE001
+                 suppressed = False
+-            names: list[str] = []
++            names: list[dict] = []
+             if ftype not in _SKIP_FEATURE_TYPES and not suppressed:
+                 dd = sw_get(f, "GetFirstDisplayDimension")
+                 guard = 0
+@@ -252,7 +300,11 @@ def _collect_features(model) -> tuple[list[dict], int]:
+                         if dim is not None:
+                             n = str(sw_get(dim, "FullName") or "")
+                             if n:
+-                                names.append(n)
++                                try:
++                                    vmm = _mm(float(sw_get(dim, "GetSystemValue2", "") or 0.0))
++                                except Exception:  # noqa: BLE001
++                                    vmm = None
++                                names.append({"name": n, "value_mm": vmm})
+                     except Exception:  # noqa: BLE001
+                         errors += 1
+                     dd = sw_get(dd, "GetNextDisplayDimension", dd)
+@@ -372,20 +424,39 @@ def audit_drawing(ctx: Context, path: str = ""):
+             if ref_model is not None or ref_path:
+                 break
+ 
++        ref_diag: dict = {"chemin": ref_path or "", "source": "", "erreur": ""}
+         if ref_model is None and ref_path:
+             try:
+                 ref_model = ctx.sw.GetOpenDocumentByName(ref_path)
+-            except Exception:  # noqa: BLE001
+-                ref_model = None
++                if ref_model is not None:
++                    ref_diag["source"] = "déjà ouvert"
++            except Exception as e:  # noqa: BLE001
++                ref_diag["erreur"] = f"GetOpenDocumentByName : {e}"
+             if ref_model is None:
+                 from sw_agent.verify import _byref_int
+                 dt = 1 if ref_path.lower().endswith(".sldprt") else 2
+-                try:
+-                    r = ctx.sw.OpenDoc6(ref_path, dt, 1, "", _byref_int(), _byref_int())
+-                except Exception:  # noqa: BLE001
+-                    r = None
++                attempts: list = []
++                r = None
++                for make in (lambda: ctx.sw.OpenDoc6(ref_path, dt, 1, "", _byref_int(), _byref_int()),
++                             lambda: ctx.sw.OpenDoc6(ref_path, dt, 1, "", 0, 0),
++                             lambda: ctx.sw.OpenDoc(ref_path, dt)):
++                    try:
++                        r = make()
++                    except Exception as e:  # noqa: BLE001
++                        attempts.append(str(e))
++                        continue
++                    if r is not None:
++                        break
+                 ref_model = r[0] if isinstance(r, tuple) else r
+                 opened_ref = ref_model is not None
++                if ref_model is not None:
++                    ref_diag["source"] = "ouvert par l'audit"
++                else:
++                    ref_diag["erreur"] = ref_diag["erreur"] or (" | ".join(attempts) or "OpenDoc a renvoyé vide")
++        elif ref_model is not None:
++            ref_diag["source"] = "document déjà chargé"
++        elif not ref_path:
++            ref_diag["erreur"] = "aucune vue n'a donné de chemin de modèle (hors .slddrw)"
+ 
+         features: list[dict] = []
+         model_kind = "unknown"
+@@ -405,6 +476,8 @@ def audit_drawing(ctx: Context, path: str = ""):
+         report["erreurs_extraction"] = dim_errors + feat_errors
+         if dim_details:
+             report["erreurs_detail"] = dim_details[:6]
++        ref_diag["kind"] = model_kind
++        report["modele_ref"] = ref_diag
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/sw_agent/typeinfo.py b/sidecar/sw_agent/typeinfo.py
+index a57120b..ebb7b01 100644
+--- a/sidecar/sw_agent/typeinfo.py
++++ b/sidecar/sw_agent/typeinfo.py
+@@ -90,7 +90,7 @@ CURATED: dict[str, frozenset[str]] = {
+     "IInterference": frozenset({"GetComponentCount"}),
+     "IMeasure": frozenset({"Calculate"}),
+     "IConfiguration": frozenset({"GetParent", "GetChildrenCount", "GetChildren", "IsDerived"}),
+-    "IView": frozenset({"GetName2", "GetNextView", "GetDisplayDimensionCount", "GetDisplayDimensions",
++    "IView": frozenset({"GetName2", "GetNextView", "GetVisible", "GetDisplayDimensionCount", "GetDisplayDimensions",
+                         "GetFirstDisplayDimension5", "GetReferencedModelName", "GetOrientationName",
+                         "GetOutline", "GetPosition", "GetPolylines7", "GetDisplayMode2"}),
+     "IEquationMgr": frozenset({"GetCount", "GetEquationCount"}),
+diff --git a/sidecar/tests/test_audit_drawing.py b/sidecar/tests/test_audit_drawing.py
+index 0796273..78109ec 100644
+--- a/sidecar/tests/test_audit_drawing.py
++++ b/sidecar/tests/test_audit_drawing.py
+@@ -81,15 +81,55 @@ def test_feature_cotee_sur_plan_ok():
+     assert r["manquantes"] == []
+ 
+ 
+-def test_esquisse_et_features_supprimees_ignorees():
++def test_cote_omise_dans_feature_partiellement_cotee():
++    # Le cas réel : le plan montre la profondeur (D2) mais PAS le Ø extérieur (D1)
++    features = [_feat("Boss", "Extrusion", dims=["D1@Sketch1", "D2@Sketch1"])]
++    r = analyze([_dim("D2@Sketch1")], features, model_kind="part")
++    assert len(r["manquantes"]) == 1
++    m = r["manquantes"][0]
++    assert m["cotes_absentes"] == ["D1@Sketch1"]
++    assert m["cotes_modele"] == ["D1@Sketch1", "D2@Sketch1"]
++    assert "D1@Sketch1" in m["explication"]
++
++
++def test_cote_absente_dedupliquee_entre_features():
+     features = [
++        _feat("Boss", "Extrusion", dims=["D1@Sketch1"]),
+         _feat("Sketch1", "ProfileFeature", dims=["D1@Sketch1"]),
++    ]
++    r = analyze([], features, model_kind="part")
++    assert len(r["manquantes"]) == 1
++    assert r["manquantes"][0]["cotes_absentes"] == ["D1@Sketch1"]
++
++
++def test_skip_view():
++    from sw_agent.tools.audit import skip_view
++    assert skip_view(0, 1, None) is True            # feuille (Type=swDrawingSheet)
++    assert skip_view(0, 6, None) is False           # idx0 mais vraie vue si Type le dit
++    assert skip_view(3, 1, True) is True            # feuille n'importe où
++    assert skip_view(2, None, True) is False        # Type illisible, pas en tête → vue
++    assert skip_view(0, None, True) is True         # Type illisible, en tête → feuille
++    assert skip_view(1, 6, False) is True           # vue CACHÉE
++    assert skip_view(1, 6, True) is False           # vue visible → comptée
++
++
++def test_features_supprimees_et_ref_ignorees():
++    features = [
+         _feat("Boss2", "Extrusion", suppressed=True, dims=["D1@Sketch2"]),
++        _feat("Pl1", "RefPlane", dims=["D1@Pl1"]),
+     ]
+     r = analyze([], features, model_kind="part")
+     assert r["manquantes"] == []
+ 
+ 
++def test_esquisse_sourcee_maintenant():
++    # ProfileFeature n'est plus blacklistée : ses cotes doivent être réclamées
++    features = [_feat("Sketch1", "ProfileFeature", dims=["D1@Sketch1"])]
++    r = analyze([], features, model_kind="part")
++    assert len(r["manquantes"]) == 1
++    assert r["manquantes"][0]["cotes_absentes"] == ["D1@Sketch1"]
++
++
+ def test_feature_sans_cotes_modele_ignoree():
+     features = [_feat("Move1", "MoveCopyBody")]
+     r = analyze([], features, model_kind="part")
+-- 
+2.39.5
+
