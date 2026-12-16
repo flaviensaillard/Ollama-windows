@@ -120,6 +120,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v14.patch
 
+      - name: feat-v15-atelier (auto-continue + rapport format atelier + bible S14)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../feat-v15-atelier.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
