@@ -1,0 +1,169 @@
+From 98446ab24a87075bd0b5c0bcbe4445ed41546491 Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 11:17:10 +0000
+Subject: [PATCH] =?UTF-8?q?fix=20audit=20v13=20:3=20sources=20pour=20le=20?=
+ =?UTF-8?q?mod=C3=A8le=20+=20tampon=20de=20version?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Retour live : le modèle reste non résolu malgré v12 (les vues ne rendent
+aucun chemin exploitable — référence vide ou périmée) → détection des cotes
+manquantes structurellement bloquée.
+
+- secours1 : IDocument::GetDependencies(True,True,False) → premier
+  .sldprt/.sldasm, homonyme du plan prioritaire (flaggé dans CURATED)
+- secours2 : fichier HOMONYME dans le dossier du plan (cas P-G : le .sldprt
+  porte le même nom que le .slddrw) — pick_model_path/same_stem_in_folder
+  purs + tests (casse libre, filtre d'extension)
+- modele_ref.etape dit quelle source a marché (vues / dépendances / homonyme)
+  et l'erreur final énumère les3 sources épuisées
+- report.build = 'audit-v13' : prouve en live quelle version a tourné (tous
+  les builds partagent le tag0.2.134 — impossible à vérifier avant)
+
+pytest99/99 (+2), TC0, npm170/6 (= baseline).
+---
+ sidecar/sw_agent/tools/audit.py     | 56 +++++++++++++++++++++++++++--
+ sidecar/sw_agent/typeinfo.py        |  2 +-
+ sidecar/tests/test_audit_drawing.py | 22 ++++++++++++
+ 3 files changed, 77 insertions(+), 3 deletions(-)
+
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 3b989db..52c4f13 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -61,6 +61,28 @@ def skip_view(idx: int, vtype, visible) -> bool:
+     return idx == 0
+ 
+ 
++def pick_model_path(cands, stem: str):
++    """Meilleur candidat .sldprt/.sldasm : l'homonyme du plan d'abord, sinon le1er."""
++    norm = [c for c in cands if c and str(c).lower().endswith((".sldprt", ".sldasm"))]
++    if not norm:
++        return None
++    s = (stem or "").lower()
++    for c in norm:
++        if os.path.splitext(os.path.basename(str(c)))[0].lower() == s:
++            return c
++    return norm[0]
++
++
++def same_stem_in_folder(folder: str, stem: str, listing):
++    """Fichier .sldprt/.sldasm homonyme du plan dans son dossier (casse libre)."""
++    s = (stem or "").lower()
++    for name in listing or []:
++        low = str(name).lower()
++        if low.endswith((".sldprt", ".sldasm")) and os.path.splitext(str(name))[0].lower() == s:
++            return os.path.join(folder, str(name))
++    return None
++
++
+ # --------------------------------------------------------------------------- #
+ # FONCTIONS PURES (détection)                                                  #
+ # --------------------------------------------------------------------------- #
+@@ -424,7 +446,33 @@ def audit_drawing(ctx: Context, path: str = ""):
+             if ref_model is not None or ref_path:
+                 break
+ 
+-        ref_diag: dict = {"chemin": ref_path or "", "source": "", "erreur": ""}
++        # v13 : si les vues n'ont rien donné (référence vide ou périmée), deux
++        # sources de secours — le plan ET son modèle portent le même nom dans le
++        # dossier P-G (vécu : aucune vue n'a rendu de chemin exploitable).
++        ref_etape = "vues" if (ref_model is not None or ref_path) else ""
++        dpath0 = path or str(sw_get(model, "GetPathName") or "")
++        stem0 = os.path.splitext(os.path.basename(dpath0))[0]
++        if ref_model is None and not ref_path:
++            try:
++                deps = sw_get(model, "GetDependencies", True, True, False) or ()
++                cand = pick_model_path([str(d) for d in deps if d], stem0)
++                if cand:
++                    ref_path = cand
++                    ref_etape = "dépendances du plan"
++            except Exception:  # noqa: BLE001
++                pass
++        if ref_model is None and not ref_path:
++            try:
++                folder = os.path.dirname(dpath0)
++                if folder and os.path.isdir(folder):
++                    cand = same_stem_in_folder(folder, stem0, os.listdir(folder))
++                    if cand:
++                        ref_path = cand
++                        ref_etape = "fichier homonyme dans le dossier"
++            except Exception:  # noqa: BLE001
++                pass
++
++        ref_diag: dict = {"chemin": ref_path or "", "source": "", "erreur": "", "etape": ref_etape}
+         if ref_model is None and ref_path:
+             try:
+                 ref_model = ctx.sw.GetOpenDocumentByName(ref_path)
+@@ -456,7 +504,10 @@ def audit_drawing(ctx: Context, path: str = ""):
+         elif ref_model is not None:
+             ref_diag["source"] = "document déjà chargé"
+         elif not ref_path:
+-            ref_diag["erreur"] = "aucune vue n'a donné de chemin de modèle (hors .slddrw)"
++            ref_diag["erreur"] = (
++                "aucune source : vues sans chemin, dépendances du plan sans .sldprt/.sldasm, "
++                "aucun fichier homonyme dans le dossier du plan"
++            )
+ 
+         features: list[dict] = []
+         model_kind = "unknown"
+@@ -478,6 +529,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+             report["erreurs_detail"] = dim_details[:6]
+         ref_diag["kind"] = model_kind
+         report["modele_ref"] = ref_diag
++        report["build"] = "audit-v13"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/sw_agent/typeinfo.py b/sidecar/sw_agent/typeinfo.py
+index ebb7b01..a28d65c 100644
+--- a/sidecar/sw_agent/typeinfo.py
++++ b/sidecar/sw_agent/typeinfo.py
+@@ -42,7 +42,7 @@ from sw_agent.typelib import SW_TYPELIB_GUID
+ CURATED: dict[str, frozenset[str]] = {
+     "ISldWorks": frozenset({"RevisionNumber", "GetCurrentLanguage", "GetProcessID", "GetDocumentCount",
+                             "GetDocuments", "GetFirstDocument", "ExitApp", "CloseAllDocuments"}),
+-    "IModelDoc2": frozenset({"GetType", "GetTitle", "GetPathName", "GetActiveConfiguration",
++    "IModelDoc2": frozenset({"GetType", "GetTitle", "GetPathName", "GetDependencies", "GetActiveConfiguration",
+                              "GetConfigurationNames", "GetEquationMgr", "FirstFeature", "IsOpenedReadOnly",
+                              "GetSaveFlag", "EditRebuild3", "ViewZoomtofit2", "EditUndo2", "GetUnits",
+                              "GetActiveSketch2", "GetSelectionManager", "GetFeatureManager", "ClearSelection2"}),
+diff --git a/sidecar/tests/test_audit_drawing.py b/sidecar/tests/test_audit_drawing.py
+index 78109ec..2b73308 100644
+--- a/sidecar/tests/test_audit_drawing.py
++++ b/sidecar/tests/test_audit_drawing.py
+@@ -1,3 +1,5 @@
++import os
++
+ """Tests de la logique PURE d'audit_drawing (aucun COM requis)."""
+ from sw_agent.tools.audit import analyze, _mm
+ 
+@@ -161,3 +163,23 @@ def test_infos_et_reserve():
+     assert r["infos"]["cotes_analysees"] == 1
+     assert r["infos"]["cotes_reference"] == 1
+     assert "valider" in r["reserve"]
++
++
++def test_pick_model_path():
++    from sw_agent.tools.audit import pick_model_path
++    # l'homonyme du plan gagne, même classé après
++    assert pick_model_path(["C:/a/other.SLDPRT", "C:/b/M-26.SLDPRT"], "M-26") == "C:/b/M-26.SLDPRT"
++    # seuls .sldprt/.sldasm sont des candidats
++    assert pick_model_path(["x.slddrw", "y.sldasm"], "y") == "y.sldasm"
++    assert pick_model_path(["x.slddrw"], "x") is None
++    assert pick_model_path([], "s") is None
++    # sans homonyme → le premier candidat
++    assert pick_model_path(["C:/p/zzz.SLDPRT"], "autre") == "C:/p/zzz.SLDPRT"
++
++
++def test_same_stem_in_folder():
++    from sw_agent.tools.audit import same_stem_in_folder
++    got = same_stem_in_folder("/d", "Pièce 33", ["notes.txt", "PIÈCE 33.SLDPRT"])
++    assert got == os.path.join("/d", "PIÈCE 33.SLDPRT")
++    assert same_stem_in_folder("/d", "absent", ["a.sldprt"]) is None
++    assert same_stem_in_folder("/d", "x", ["x.slddrw"]) is None
+\ No newline at end of file
+-- 
+2.39.5
+
