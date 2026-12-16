@@ -135,6 +135,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v17.patch
 
+      - name: fix-audit-v18 (avertissement croquis + source_vues + rappel bible)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v18.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
