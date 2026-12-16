@@ -85,6 +85,11 @@ jobs:
         shell: bash
         run: git apply ../feat-free-providers.patch
 
+      - name: fix-drop-groq-tpm (incompatible8K TPM)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-drop-groq-tpm.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
