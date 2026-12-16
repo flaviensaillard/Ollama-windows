@@ -80,6 +80,11 @@ jobs:
         shell: bash
         run: git apply ../fix-zai-overload-retry.patch
 
+      - name: feat-free-providers (quick-fill Groq + Gemini)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../feat-free-providers.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
