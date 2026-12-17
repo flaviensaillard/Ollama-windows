@@ -202,21 +202,8 @@ jobs:
       - name: "fix-audit-v31 (Alice : persona + vues premier angle + Matériau config)"
         working-directory: millwright-src
         shell: bash
-        run: |
-          set +e
-          {
-            echo "=== git version ==="; git version
-            echo "=== autocrlf ==="; git config --show-origin --get-regexp 'core.autocrlf|core.safecrlf' || echo "(unset)"
-            echo "=== eol package.json ==="; git ls-files --eol package.json
-            echo "=== fin package.json ==="; tail -c 60 package.json | od -c | tail -3
-            echo "=== check v31 ==="; git apply --check --verbose ../fix-audit-v31.patch 2>&1 | tail -25
-            echo "=== taille patch ==="; wc -c ../fix-audit-v31.patch
-          } > ../v31-diag.txt 2>&1
-          cat ../v31-diag.txt
-          if ! git apply ../fix-audit-v31.patch 2>/dev/null; then
-            echo "::error title=fix-audit-v31-diag::$(tr '\n' '~' < ../v31-diag.txt | head -c 3800)"
-            exit 1
-          fi
+        run: git apply ../fix-audit-v31.patch
+
       - name: Logo Alice (icône + logo sidebar)
         run: |
           cp "Logo application.png" millwright-src/src/renderer/assets/logo.png
