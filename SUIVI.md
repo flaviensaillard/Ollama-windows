@@ -5,16 +5,17 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v24` (étape28) — build **50027399374**
+- **Version livrée** : `audit-v25` (étape29) — build **50033556279** ✓ (exe 113 842 703 o @10:41Z)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **28 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v24)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **29 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v25)
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
-| v24 | bible §12 matières↔traitements ; croisillons POM = normal ; traitement vide = normal ; réparation N-outils | 50027399374 |
+| v25 | matière structurelle (infos.matiere_modele), redondance d'appels (notes [vue]), notes cartouche (walk document), MANQUE discipline, premier angle | 50033556279 ✓ |
+| v24 | bible §12 matières↔traitements ; croisillons POM = normal ; traitement vide = normal ; réparation N-outils | 50027399374 ✓ |
 | v23 | checklist canonique ANALYZE_CHECKLIST + sévérités fixes (stabilisation rapports) | 50020266221 ✓ |
 | v22 | KeyError `erreurs_detail` (setdefault) + probe segments dans `_state` | 50013721118 ✓ |
 | v21 | repli EquationMgr + sonde dd + réparation noms corrompus + règle moletage | 49999489643 ✓ |
@@ -28,7 +29,9 @@
 3. Étape `git apply` ajoutée au workflow (ordre = ordre des patches).
 4. Commit + `git push origin arena/a0dd8251-ollama-windows`.
 5. **`git push arena HEAD:millwright-dev --force-with-lease`** (backup complet Millwright).
-6. `gh workflow run build-flavien.yml --ref arena/a0dd8251-ollama-windows` → watcher → si échec à « Publier la release » : `gh run rerun <id> --failed`.
+6. `gh workflow run build-flavien.yml --ref arena/a0dd8251-ollama-windows` → watcher → si échec à « Publier la release » : `gh run rerun <id> --failed` (un rerun rejoue le MÊME sha — après correction, lancer un build NEUF).
+7. **Jamais de binaire dans un patch** (`git apply` CI échoue sur `GIT binary patch`) — les PDF/ images vivent dans `reference-plans/` de la racine, côté dépôt Ollama-windows.
+8. **Plan de référence** : `reference-plans/M-260061-4_piece33-3.pdf` (vérité terrain du plan de test).
 
 ## Recette de recovery (conteneur re-provisionné)
 
