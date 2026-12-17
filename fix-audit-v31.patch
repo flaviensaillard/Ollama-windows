@@ -12,16 +12,20 @@ index b1bed70..7d9de06 100644
  <p align="center">
    <strong>Let AI operate SolidWorks — not generate macros.</strong>
 diff --git a/package.json b/package.json
-index 446cfac..09515d4 100644
+index 446cfac..b8d7b75 100644
 --- a/package.json
 +++ b/package.json
-@@ -1,7 +1,13 @@
+@@ -1,7 +1,17 @@
  {
    "name": "assistant-solidworks-flavien",
 -  "productName": "Assistant Solidworks Flavien",
 +  "productName": "Alice Solidworks assistante",
    "version": "0.2.134",
 +  "build": {
++    "files": [
++      "**/*",
++      "dist/**/*"
++    ],
 +    "icon": "assets/icon.ico",
 +    "win": {
 +      "icon": "assets/icon.ico"

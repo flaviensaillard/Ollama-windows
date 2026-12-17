@@ -230,8 +230,10 @@ jobs:
             echo "npm run dist a échoué rc=$rc"
             tail -40 dist-out.log
             {
-              echo "=== dist/main/main ==="
-              ls -la dist/main/main/ 2>&1 | head -8
+              echo "=== index.js existe sur disque? ==="
+              ls -la dist/main/main/index.js 2>&1
+              echo "=== dist/main/main (extraits) ==="
+              ls dist/main/main/ 2>&1 | head -20
               echo "=== package.json main/productName/build ==="
               node -p "JSON.stringify({main:require('./package.json').main,productName:require('./package.json').productName,build:require('./package.json').build})"
               echo "=== asar listing (index.js) ==="
