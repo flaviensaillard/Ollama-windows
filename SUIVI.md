@@ -1,0 +1,53 @@
+# SUIVI — Assistant Solidworks Flavien (branche `arena/a0dd8251-ollama-windows`)
+
+> **But** : ce fichier rend les « resets de conteneur » non-events.
+> Tout état important est sur GitHub ; la recette ci-dessous restaure en ~1 min.
+
+## État courant (2026-12-17)
+
+- **Version livrée** : `audit-v22` (étape26) — build **50013721118** ✓ (exe 113 838 968 o @08:51Z)
+- **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
+- **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
+- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **26 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v22)
+
+### Versions récentes (tampon `audit-vNN` = preuve du run)
+| N° | Contenu | Build |
+|---|---|---|
+| v22 | KeyError `erreurs_detail` (setdefault) + probe segments dans `_state` | 50013721118 ✓ |
+| v21 | repli EquationMgr + sonde dd + réparation noms corrompus + règle moletage | 49999489643 ✓ |
+| v20 | probe croquis (segments) + conseil honnête + règle OUI/NON | 49832207037 ✓ |
+| v19 | analyse plan PDF + axes flaggés | 49825536371 ✓ |
+
+## Routine de livraison (après chaque version)
+
+1. Dev dans `Millwright/` → gates : `python3 -m pytest sidecar/tests/ -q`, `npx tsc -p tsconfig.main.json --noEmit`, `npm run build:main`, `npm test`.
+2. `git commit` dans Millwright → `git format-patch -1 --stdout > fix-audit-vNN.patch` (racine).
+3. Étape `git apply` ajoutée au workflow (ordre = ordre des patches).
+4. Commit + `git push origin arena/a0dd8251-ollama-windows`.
+5. **`git push arena HEAD:millwright-dev --force-with-lease`** (backup complet Millwright).
+6. `gh workflow run build-flavien.yml --ref arena/a0dd8251-ollama-windows` → watcher → si échec à « Publier la release » : `gh run rerun <id> --failed`.
+
+## Recette de recovery (conteneur re-provisionné)
+
+```bash
+cd /home/user/Ollama-windows
+git fetch origin && git reset --hard origin/arena/a0dd8251-ollama-windows
+# Millwright complet :
+git clone https://github.com/flaviensaillard/Ollama-windows.git /tmp/mw && \
+  git -C /tmp/mw checkout millwright-dev && mv /tmp/mw Millwright
+# ou (fallback) : clone flaviensaillard/Millwright + rejouer les 26 patches dans l'ordre du workflow
+# Environnement :
+pip install --break-system-packages pytest
+cd Millwright && npm install --no-audit --no-fund --ignore-scripts && printf 'electron' > node_modules/electron/path.txt
+git config user.name "flaviensaillard" && git config user.email "281740875+flaviensaillard@users.noreply.github.com"
+```
+
+## Sens d'analyse du run utilisateur
+
+1. Tampon `infos.build` = version réellement exécutée.
+2. `_state.editing_sketch` : doit être `false` sur plan (probe segments, v22).
+3. `infos.cotes_modele_lues` : `n/m` + `infos.sonde_dd` ; si0 → repli EquationMgr actif.
+4. `Prêt à fabriquer ?` : `NON` tant que [BLOQUANT] ou données partielles (règle prompts).
+5. PDF de référence : `M-260061-4 pièce 33-3` — A3 2:1, POM C, ISO2768 mK, Ra3,2 ;
+   bloquants réels = Ø extérieur absent, longueur totale absente, profondeur taraudage M5×0,8, axes COUPE A-A absents ; M5×0,8 de droite = redondance ; hachures croisillons = ISO128 [secondaire] (jamais « moletage » sans désignation).
