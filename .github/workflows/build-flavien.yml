@@ -29,189 +29,189 @@ jobs:
         shell: bash
         # x_meta = métadonnée interne que l'API stricte de Google rejette (400).
         # À retirer de ce step quand le correctif sera intégré au fork.
-        run: git apply ../fix-gemini-xmeta.patch
+        run: git apply ../patches/fix-gemini-xmeta.patch
 
       - name: Appliquer le correctif thought_signature (Gemini 3+)
         working-directory: millwright-src
         shell: bash
         # Gemini3 exige la thought_signature réexpédiée sur chaque tool_call
         # (sinon 400). À retirer de ce step quand le fix sera dans le fork.
-        run: git apply ../fix-gemini-thought-signature.patch
+        run: git apply ../patches/fix-gemini-thought-signature.patch
 
       - name: Appliquer la fonctionnalité batch_export
         working-directory: millwright-src
         shell: bash
         # Export en lot STEP/PDF/DXF. À retirer de ce step quand la fonction
         # sera dans le fork.
-        run: git apply ../feat-batch-export.patch
+        run: git apply ../patches/feat-batch-export.patch
 
       - name: Durcir batch_export (paramètres tolérants aux petits modèles)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-batch-export-args.patch
+        run: git apply ../patches/fix-batch-export-args.patch
 
       - name: batch_export v2 (types, max_files, budget, FR)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-batch-export-v2.patch
+        run: git apply ../patches/feat-batch-export-v2.patch
 
       - name: Fix Z.ai « messages parameter is illegal » + max_files=100
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-zai-messages-illegal.patch
+        run: git apply ../patches/fix-zai-messages-illegal.patch
 
       - name: Full French + z.ai reasoning_content
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-full-french-zai-reasoning.patch
+        run: git apply ../patches/feat-full-french-zai-reasoning.patch
 
       - name: Fix z.ai 1214 v9 (no reasoning replay + sanitize retry)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-zai-v9-messages.patch
+        run: git apply ../patches/fix-zai-v9-messages.patch
 
       - name: audit_drawing (phase1 rapport cotation)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-audit-drawing.patch
+        run: git apply ../patches/feat-audit-drawing.patch
 
       - name: fix-zai-overload-retry (5 tentatives + backoff)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-zai-overload-retry.patch
+        run: git apply ../patches/fix-zai-overload-retry.patch
 
       - name: feat-free-providers (quick-fill Groq + Gemini)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-free-providers.patch
+        run: git apply ../patches/feat-free-providers.patch
 
       - name: fix-drop-groq-tpm (incompatible8K TPM)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-drop-groq-tpm.patch
+        run: git apply ../patches/fix-drop-groq-tpm.patch
 
       - name: fix-audit-extraction-v11 (flag IView + attente fournisseur)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-extraction-v11.patch
+        run: git apply ../patches/fix-audit-extraction-v11.patch
 
       - name: fix-audit-v12 (1 vue + cote-par-cote + modele_ref)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v12-views-dims.patch
+        run: git apply ../patches/fix-audit-v12-views-dims.patch
 
       - name: fix-audit-v13 (fallbacks modèle + build stamp)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v13-model-fallback.patch
+        run: git apply ../patches/fix-audit-v13-model-fallback.patch
 
       - name: feat-bible-digest (invite agent + normes vérifiées)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-bible-digest.patch
+        run: git apply ../patches/feat-bible-digest.patch
 
       - name: feat-normes-bible (section read_guidance normes + ISO129 tag)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-normes-bible.patch
+        run: git apply ../patches/feat-normes-bible.patch
 
       - name: fix-audit-v14 (vue sans nom + alias FR + controle visuel)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v14.patch
+        run: git apply ../patches/fix-audit-v14.patch
 
       - name: feat-v15-atelier (auto-continue + rapport format atelier + bible S14)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-v15-atelier.patch
+        run: git apply ../patches/feat-v15-atelier.patch
 
       - name: fix-audit-v16 (repli annotations + audit centre plan)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v16.patch
+        run: git apply ../patches/fix-audit-v16.patch
 
       - name: fix-audit-v17 (chaines de sources de vues + read_guidance force)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v17.patch
+        run: git apply ../patches/fix-audit-v17.patch
 
       - name: fix-audit-v18 (avertissement croquis + source_vues + rappel bible)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v18.patch
+        run: git apply ../patches/fix-audit-v18.patch
 
       - name: feat-audit-v19 (porte de complétude + redondance d'appel)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../feat-audit-v19.patch
+        run: git apply ../patches/feat-audit-v19.patch
 
       - name: fix-audit-v20 (probe editing_sketch + avis honnête + OUI/NON)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v20.patch
+        run: git apply ../patches/fix-audit-v20.patch
 
       - name: fix-audit-v21 (EquationMgr + sonde dd + reparation noms + moletage)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v21.patch
+        run: git apply ../patches/fix-audit-v21.patch
 
       - name: fix-audit-v22 (KeyError erreurs_detail + probe _state)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v22.patch
+        run: git apply ../patches/fix-audit-v22.patch
 
       - name: fix-audit-v23 (checklist canonique + severites fixes)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v23.patch
+        run: git apply ../patches/fix-audit-v23.patch
 
       - name: fix-audit-v24 (connaissances matiere + croisillons + traitement)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v24.patch
+        run: git apply ../patches/fix-audit-v24.patch
 
       - name: fix-audit-v25 (matiere structurelle + redondance + notes document)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v25.patch
+        run: git apply ../patches/fix-audit-v25.patch
 
       - name: fix-audit-v26 (notes toujours + diagnostic matiere +1 outil/tour)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v26.patch
+        run: git apply ../patches/fix-audit-v26.patch
 
       - name: fix-audit-v27 (balayage props matiere + erreurs traverse + regles)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v27.patch
+        run: git apply ../patches/fix-audit-v27.patch
 
       - name: fix-audit-v28 (GetNames sw_get + tri matiere + banniere + GetNotes)
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v28.patch
+        run: git apply ../patches/fix-audit-v28.patch
 
       - name: "fix-audit-v29 (enrichissement VBS cscript — props plan + notes + ddtexts)"
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v29.patch
+        run: git apply ../patches/fix-audit-v29.patch
 
       - name: "fix-audit-v30 (symboles structurels + histogramme annotations)"
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v30.patch
+        run: git apply ../patches/fix-audit-v30.patch
       - name: "fix-audit-v31 (Alice : persona + vues premier angle + Matériau config)"
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v31.patch
+        run: git apply ../patches/fix-audit-v31.patch
       - name: "fix-audit-v32 (VBS lit la pièce — Matériau + auto-contrôle redondance)"
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v32.patch
+        run: git apply ../patches/fix-audit-v32.patch
 
       - name: Étape37 (v33) — apply fix-audit-v33.patch
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v33.patch
+        run: git apply ../patches/fix-audit-v33.patch
 
       - name: Logo Alice (icône + logo sidebar)
         run: |

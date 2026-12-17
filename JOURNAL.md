@@ -1,0 +1,72 @@
+# JOURNAL DE L'AGENT — index des modifications au dépôt
+
+> **Fichier de travail de l'agent (Arena).** Liste CHAQUE modification que
+> l'agent apporte, au moment où il la fait → on y retrouve tout vite.
+> Ordre : **du plus récent au plus ancien**. Le détail long (gates, builds,
+> leçons, recettes) reste dans `SUIVI.md` ; ici = index : date → fichier → quoi → commit.
+> Ce fichier vit sur GitHub (commit à chaque session) : il survit aux wipes
+> de conteneur.
+
+## 📜 Permissions permanentes (accord de l'utilisateur)
+
+- **2026-12-15** — L'utilisateur autorise l'agent à **ouvrir toutes les PR
+  qu'il souhaite** et à faire **tous les commits** qu'il juge nécessaires
+  (dépôt `flaviensaillard/Ollama-windows`, branche `arena/a0dd8251-ollama-windows`
+  + `millwright-dev`). **Pas d'accase à demander au préalable** pour un
+  commit ou une PR — faire, puis rendre compte dans ce journal.
+
+## Journal
+
+### 2026-12-15 — réorganisation du dépôt + nouveau logo (après v33)
+
+- **Nouveau logo appliqué** : `reference-plans/alice-icon.ico` régénéré
+  depuis le `Logo application.png` neuf de l'utilisateur (1024²,7 tailles,
+  120 480 B) ; copie `reference-plans/Logo application.png` resynchronisée
+  (1 322 561 B). Le PNG sidebar (`logo.png`) était déjà le neuf depuis le
+  build v33 — l'ICO (fenêtre/installer) était restée sur l'ancien logo.
+- **Patches déplacés** : les **38 fichiers `*.patch` sont maintenant dans
+  `patches/`** (git mv → renames) — la racine ne porte plus que les docs.
+- **Workflow** : **37× `git apply ../X.patch` → `git apply ../patches/X.patch`**
+  (steps `working-directory: millwright-src` conservés) ; chaîne rejouée en
+  local (clone `flaviensaillard/Millwright@master` + les37 apply dans
+  l'ordre du YAML) = **OK**.
+- **Scratch d'analyse → `notes/`** : `zoom-*.png`, `plan-pie33.png`,
+  `plan-bible-dessinateur.md` (non trackés).
+- **`JOURNAL.md` créé** (ce fichier) + `SUIVI.md` : routine de livraison
+  (`> patches/fix-audit-vNN.patch`) et renvoi vers ce journal.
+
+### 2026-12-15 — wipe #5 + intégration du logo utilisateur (UI)
+
+- Conteneur re-provisionné (HEAD = `39598b3`, tout untracked, Millwright
+  vidé) → recovery complète (fetch/reset --hard/re-clone millwright-dev/
+  pip/npm/path.txt) en ~15 min, gates vertes ensuite.
+- Rebase sans conflit des commits UI de l'utilisateur
+  (`417c325 Delete Logo application.png` + `9bd482a Add files via upload`).
+
+### 2026-12-15 — v33 : fix des3 défauts du run v32
+
+- Millwright **`f61ba2f`** : helper `_vbs_script` (chemin pièce **brut** —
+  le doublage d'antislashs cassait `GetOpenDocumentByName` =0 prop pièce),
+  marqueurs VBS `PARTOK|…` / `PARTFAIL|…` exposés au résumé (`part_diag`),
+  prompt **AXES = PER-VUE EVIDENCE** (« présent » doit citer la vue ;
+  coupe A-A jugée séparément) + **VIEW LABELS** (interdiction des noms
+  positionnels « vue de gauche/droite », noms SW verbatim), tests python+mjs.
+- Racine : `fix-audit-v33.patch` (189 L/4 fichiers/0 no-newline), étape37
+  (avec `working-directory: millwright-src` —1ʳᵉ version sans = « file
+  not found »), SUIVI (état + table v33 + leçons15–17).
+- Build **`50106888546` ✓** → release `assistant-flavien-v0.2.134`
+  (exe115 469 553 B / zip149 248 711 B) ; gates pytest128 / npm216 / build ✓.
+
+### 2026-12-15 — v32 : props de la pièce via VBS + redondance énumérative
+
+- Millwright **`5f1bef0`** : scan VBS de la pièce (Get3 python =
+  DISP_E_TYPEMISMATCH → VBS natif), règle prompt « énumération une ligne
+  par vue » avant de conclure sur la redondance (M5×0.8 détectée ✓).
+- Racine : `fix-audit-v32.patch` (182 L), étape36, SUIVI `32b9277`.
+- Build **`50092801031` ✓**.
+
+---
+
+*Mettre à jour ce fichier À CHAQUE modification (commit + push dans la
+même session). Les permissions ci-dessus restent valables jusqu'à révocation
+explicite par l'utilisateur.*

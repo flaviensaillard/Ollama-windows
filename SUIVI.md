@@ -2,6 +2,8 @@
 
 > **But** : ce fichier rend les « resets de conteneur » non-events.
 > Tout état important est sur GitHub ; la recette ci-dessous restaure en ~1 min.
+> L'agent tient aussi **`JOURNAL.md`** : index rapide de CHAQUE modification
+> au moment où elle est faite + les permissions accordées (PR et commits libres).
 
 ## État courant (2026-12-15)
 
@@ -33,7 +35,7 @@
 ## Routine de livraison (après chaque version)
 
 1. Dev dans `Millwright/` → gates : `python3 -m pytest sidecar/tests/ -q`, `npx tsc -p tsconfig.main.json --noEmit`, `npm run build:main`, `npm test`.
-2. `git commit` dans Millwright → `git format-patch -1 --stdout > fix-audit-vNN.patch` (racine).
+2. `git commit` dans Millwright → `git format-patch -1 --stdout > patches/fix-audit-vNN.patch` (dossier `patches/` — la racine reste propre).
 3. Étape `git apply` ajoutée au workflow (ordre = ordre des patches).
 4. Commit + `git push origin arena/a0dd8251-ollama-windows`.
 5. **`git push arena HEAD:millwright-dev --force-with-lease`** (backup complet Millwright).
@@ -59,7 +61,7 @@ git fetch origin && git reset --hard origin/arena/a0dd8251-ollama-windows
 # Millwright complet :
 git clone https://github.com/flaviensaillard/Ollama-windows.git /tmp/mw && \
   git -C /tmp/mw checkout millwright-dev && mv /tmp/mw Millwright
-# ou (fallback) : clone flaviensaillard/Millwright + rejouer les 26 patches dans l'ordre du workflow
+# ou (fallback) : clone flaviensaillard/Millwright + rejouer les patches/ dans l'ordre du workflow
 # Environnement :
 pip install --break-system-packages pytest
 cd Millwright && npm install --no-audit --no-fund --ignore-scripts && printf 'electron' > node_modules/electron/path.txt
