@@ -1,0 +1,134 @@
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 378bba1..cd632f6 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -756,7 +756,7 @@ End If
+ Err.Clear
+ ' --- proprietes de la PIECE (Matériau vit en configuration de la piece ;
+ '     le scan ci-dessus ne voit que le dessin) ---
+-Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC, nP
++Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC, nP, sysE
+ partPath = "{partpath}"
+ openedPart = False
+ nP = 0
+@@ -837,6 +837,53 @@ If partPath <> "" Then
+       End If
+     End If
+     Err.Clear
++    ' --- v42 (idée utilisateur) : matériau de l'ARBRE de construction —
++    '     prop SYSTÈME SW-Matériau[ @config ] : GetNames ne la liste PAS et
++    '     la prop custom « Matériau » est vide (run v41 : Matériau:"") —
++    '     POM C vit dans la configuration de la pièce.
++    For Each sysE In Array("SW-Matériau", "SW-Material")
++      t_nm = CStr(sysE)
++      If Not cpmP Is Nothing Then
++        res = ""
++        cpmP.Get3 t_nm, False, raw, res
++        If Err.Number = 0 And res <> "" Then
++          out.WriteLine "PPROP|" & t_nm & "|" & res
++          nP = nP + 1
++        End If
++        Err.Clear
++      End If
++      If Not cpmPC Is Nothing Then
++        res = ""
++        cpmPC.Get3 t_nm, False, raw, res
++        If Err.Number = 0 And res <> "" Then
++          out.WriteLine "PPROP|" & t_nm & "|" & res
++          nP = nP + 1
++        End If
++        Err.Clear
++      End If
++      If cfgP <> "" Then
++        t_nm = "SW-Matériau@" & cfgP
++        res = ""
++        If Not cpmP Is Nothing Then
++          cpmP.Get3 t_nm, False, raw, res
++          If Err.Number = 0 And res <> "" Then
++            out.WriteLine "PPROP|" & t_nm & "|" & res
++            nP = nP + 1
++          End If
++          Err.Clear
++        End If
++        t_nm = "SW-Material@" & cfgP
++        res = ""
++        If Not cpmP Is Nothing Then
++          cpmP.Get3 t_nm, False, raw, res
++          If Err.Number = 0 And res <> "" Then
++            out.WriteLine "PPROP|" & t_nm & "|" & res
++            nP = nP + 1
++          End If
++          Err.Clear
++        End If
++      End If
++    Next
+     If openedPart Then
+       Err.Clear
+       drawTitle = m.GetTitle
+@@ -1791,7 +1838,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+                 report["infos"]["unites"] = _un.get(u, str(u))
+         except Exception:  # noqa: BLE001
+             pass
+-        report["build"] = "audit-v41"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v42"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index 3be47a4..f1d10b2 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -446,7 +446,7 @@ def test_v35_get3_temp_et_echantillon():
+     assert 'ref_diag["vbs_brut"]' in src and 'ref_diag["vbs_dbg"]' in src
+     assert 'det.insert(0, "VBS brut' in src         # preuves en tête
+     assert "PRIME sur bible §2" in src              # matière jamais BLOQUANT (API)
+-    assert 'audit-v41' in src
++    assert 'audit-v42' in src
+     assert 'report["infos"]["vbs_diag"]' in src      # preuves dans infos (visible)
+     assert 'etape_suivante' in src                   # protocole outil → synthèse
+     assert '"noms(" + ",".join(_cnt)' in src         # comptes noms python visibles
+@@ -459,6 +459,26 @@ def test_v35_get3_temp_et_echantillon():
+     assert "pièce" in A._vbs_arr(["pièce"])         # cp1252 gère l'accent
+ 
+ 
++# ---------- v42 : matériau de l'ARBRE (idée utilisateur) ----------
++
++def test_v42_matiere_arbre_sw_matierau():
++    """L'idée utilisateur : la pièce (même nom/même dossier — déjà le repli
++    python) ouverte → lire le matériau de l'ARBRE de construction. Il vit en
++    prop SYSTÈME « SW-Matériau » (GetNames ne la liste PAS) — la prop custom
++    « Matériau » est vide (run v41). Exemple : POM C = SW-Matériau@config."""
++    import re
++    src = open(A.__file__, encoding="utf-8").read()
++    # lecture explicite,4 formes (doc/cfg × plain/@config)
++    assert 'Array("SW-Matériau", "SW-Material")' in src
++    assert '"SW-Matériau@" & cfgP' in src
++    assert '"SW-Material@" & cfgP' in src
++    # sysE Dimé (Option Explicit — leçon v40 !)
++    assert re.search(r"\bDim\b[^\n]*\bsysE\b", src), "sysE non Dimé"
++    # le parser attrape SW-Matériau → matiere_plan → cartouche["matière"]
++    assert re.search(r"mat.r|material", "SW-Matériau", re.I)
++    assert 'audit-v42' in src
++
++
+ # ---------- v41 : la matière = un champ du cartouche comme les autres ----------
+ 
+ def test_v41_matiere_comme_le_rest_du_cartouche():
+@@ -472,7 +492,7 @@ def test_v41_matiere_comme_le_rest_du_cartouche():
+     assert "lu sur le plan" in src
+     assert "confirmer manuellement" in src   # (coupé sur2 lignes dans la bannière)
+     assert "Matière absente de l'API : d'abord la lire sur la" in src
+-    assert 'audit-v41' in src
++    assert 'audit-v42' in src
+ 
+ 
+ # ---------- v40 : Option Explicit — tout Dim (la racine des0 props) ----------
+@@ -493,7 +513,7 @@ def test_v40_option_explicit_tout_dim():
+     for var in ("names", "namesS", "namesCfg", "namesP", "namesPC",
+                 "sNames", "nP", "drawTitle", "openedPart"):
+         assert re.search(rf"\bDim\b[^\n]*\b{var}\b", src), f"{var} non Dimé"
+-    assert 'audit-v41' in open(A.__file__, encoding="utf-8").read()
++    assert 'audit-v42' in open(A.__file__, encoding="utf-8").read()
+ 
+ 
+ # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
