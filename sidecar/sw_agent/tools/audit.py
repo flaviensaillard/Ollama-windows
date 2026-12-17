@@ -756,7 +756,7 @@ End If
 Err.Clear
 ' --- proprietes de la PIECE (Matériau vit en configuration de la piece ;
 '     le scan ci-dessus ne voit que le dessin) ---
-Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC, nP
+Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC, nP, sysE
 partPath = "{partpath}"
 openedPart = False
 nP = 0
@@ -837,6 +837,53 @@ If partPath <> "" Then
       End If
     End If
     Err.Clear
+    ' --- v42 (idée utilisateur) : matériau de l'ARBRE de construction —
+    '     prop SYSTÈME SW-Matériau[ @config ] : GetNames ne la liste PAS et
+    '     la prop custom « Matériau » est vide (run v41 : Matériau:"") —
+    '     POM C vit dans la configuration de la pièce.
+    For Each sysE In Array("SW-Matériau", "SW-Material")
+      t_nm = CStr(sysE)
+      If Not cpmP Is Nothing Then
+        res = ""
+        cpmP.Get3 t_nm, False, raw, res
+        If Err.Number = 0 And res <> "" Then
+          out.WriteLine "PPROP|" & t_nm & "|" & res
+          nP = nP + 1
+        End If
+        Err.Clear
+      End If
+      If Not cpmPC Is Nothing Then
+        res = ""
+        cpmPC.Get3 t_nm, False, raw, res
+        If Err.Number = 0 And res <> "" Then
+          out.WriteLine "PPROP|" & t_nm & "|" & res
+          nP = nP + 1
+        End If
+        Err.Clear
+      End If
+      If cfgP <> "" Then
+        t_nm = "SW-Matériau@" & cfgP
+        res = ""
+        If Not cpmP Is Nothing Then
+          cpmP.Get3 t_nm, False, raw, res
+          If Err.Number = 0 And res <> "" Then
+            out.WriteLine "PPROP|" & t_nm & "|" & res
+            nP = nP + 1
+          End If
+          Err.Clear
+        End If
+        t_nm = "SW-Material@" & cfgP
+        res = ""
+        If Not cpmP Is Nothing Then
+          cpmP.Get3 t_nm, False, raw, res
+          If Err.Number = 0 And res <> "" Then
+            out.WriteLine "PPROP|" & t_nm & "|" & res
+            nP = nP + 1
+          End If
+          Err.Clear
+        End If
+      End If
+    Next
     If openedPart Then
       Err.Clear
       drawTitle = m.GetTitle
@@ -1791,7 +1838,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                 report["infos"]["unites"] = _un.get(u, str(u))
         except Exception:  # noqa: BLE001
             pass
-        report["build"] = "audit-v41"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v42"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

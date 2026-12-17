@@ -446,7 +446,7 @@ def test_v35_get3_temp_et_echantillon():
     assert 'ref_diag["vbs_brut"]' in src and 'ref_diag["vbs_dbg"]' in src
     assert 'det.insert(0, "VBS brut' in src         # preuves en tête
     assert "PRIME sur bible §2" in src              # matière jamais BLOQUANT (API)
-    assert 'audit-v41' in src
+    assert 'audit-v42' in src
     assert 'report["infos"]["vbs_diag"]' in src      # preuves dans infos (visible)
     assert 'etape_suivante' in src                   # protocole outil → synthèse
     assert '"noms(" + ",".join(_cnt)' in src         # comptes noms python visibles
@@ -457,6 +457,26 @@ def test_v35_get3_temp_et_echantillon():
     assert A._vbs_arr(['a', 'b"c']) == 'Array("a", "b""c")'
     assert A._vbs_arr([]) == "Array()"
     assert "pièce" in A._vbs_arr(["pièce"])         # cp1252 gère l'accent
+
+
+# ---------- v42 : matériau de l'ARBRE (idée utilisateur) ----------
+
+def test_v42_matiere_arbre_sw_matierau():
+    """L'idée utilisateur : la pièce (même nom/même dossier — déjà le repli
+    python) ouverte → lire le matériau de l'ARBRE de construction. Il vit en
+    prop SYSTÈME « SW-Matériau » (GetNames ne la liste PAS) — la prop custom
+    « Matériau » est vide (run v41). Exemple : POM C = SW-Matériau@config."""
+    import re
+    src = open(A.__file__, encoding="utf-8").read()
+    # lecture explicite,4 formes (doc/cfg × plain/@config)
+    assert 'Array("SW-Matériau", "SW-Material")' in src
+    assert '"SW-Matériau@" & cfgP' in src
+    assert '"SW-Material@" & cfgP' in src
+    # sysE Dimé (Option Explicit — leçon v40 !)
+    assert re.search(r"\bDim\b[^\n]*\bsysE\b", src), "sysE non Dimé"
+    # le parser attrape SW-Matériau → matiere_plan → cartouche["matière"]
+    assert re.search(r"mat.r|material", "SW-Matériau", re.I)
+    assert 'audit-v42' in src
 
 
 # ---------- v41 : la matière = un champ du cartouche comme les autres ----------
@@ -472,7 +492,7 @@ def test_v41_matiere_comme_le_rest_du_cartouche():
     assert "lu sur le plan" in src
     assert "confirmer manuellement" in src   # (coupé sur2 lignes dans la bannière)
     assert "Matière absente de l'API : d'abord la lire sur la" in src
-    assert 'audit-v41' in src
+    assert 'audit-v42' in src
 
 
 # ---------- v40 : Option Explicit — tout Dim (la racine des0 props) ----------
@@ -493,7 +513,7 @@ def test_v40_option_explicit_tout_dim():
     for var in ("names", "namesS", "namesCfg", "namesP", "namesPC",
                 "sNames", "nP", "drawTitle", "openedPart"):
         assert re.search(rf"\bDim\b[^\n]*\b{var}\b", src), f"{var} non Dimé"
-    assert 'audit-v41' in open(A.__file__, encoding="utf-8").read()
+    assert 'audit-v42' in open(A.__file__, encoding="utf-8").read()
 
 
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
