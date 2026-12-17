@@ -231,3 +231,4 @@ jobs:
           fi
           gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY" --clobber
           echo "RELEASE_OK"
+
