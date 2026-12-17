@@ -5,15 +5,16 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v30` (étape34) — build **50058778559** ✓ rerun (exe 113 846 885 o @13:09Z)
+- **Version livrée** : `audit-v31` (étape35) — build **50085392154** ✓ (exe 115 698 064 o / zip 149 457 862 o — assets renommés `Alice.Solidworks.assistante-*`, anciens assets Flavien supprimés)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **34 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v30)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **35 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v31) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v31 | **Alice** : renommage « Alice Solidworks assistante » (yml+src+i18n), icône/logo, persona (« je suis Alice… »), règle vues premier angle, Matériau config-scope (VBS+python) | 50085392154 ✓ |
 | v30 | infos.symboles_cotes (Ø/filetage structurels) + infos.ann_types (histogramme → axes) | 50058778559 ✓ |
 | v29 | enrichissement VBS (cscript) : props du .SLDDRW, notes, textes cotes, annotations — résumé dans erreurs_detail | 50050010149 ✓ |
 | v28 | GetNames/Get3 via sw_get (tuple late-binding P133), tri valeur sans @, bannière matiere_consigne, erreurs GetNotes visibles | 50044600353 ✓ |
@@ -38,6 +39,10 @@
 7. **YAML : jamais de « : » (colon+space) dans un `name:` non quoté** — rejet silencieux de tout le workflow (runs0s sans jobs + dispatch HTTP422 « no workflow_dispatch »). Valider avec `python3 -c "import yaml; yaml.safe_load(open('...'))"` (pip pyyaml installé).
 8. **Jamais de binaire dans un patch** (`git apply` CI échoue sur `GIT binary patch`) — les PDF/ images vivent dans `reference-plans/` de la racine, côté dépôt Ollama-windows.
 8. **Plan de référence** : `reference-plans/M-260061-4_piece33-3.pdf` (vérité terrain du plan de test).
+9. **JAMAIS de champ `build` dans package.json** — il ÉCRASE `electron-builder.yml` (read_config_file : packageKey prioritaire). Toute la config electron-builder (productName, directories.output=release, files, icon, nsis) vit dans le yml ; le yml porte aussi `productName`/`shortcutName`/`uninstallDisplayName` à renommer en cas de renommage.
+10. **git 2.56 Windows (autocrlf=true) échoue sur les hunk `\ No newline at end of file`** — régénérer le fichier AVEC newline final (ou déplacer le changement en milieu de fichier) avant de générer le patch ; vérifier `grep -c "No newline" fix-audit-vNN.patch` = 0.
+11. **Le trigger push du workflow = chemins `.github/workflows/build-flavien.yml` SEUL** — un commit qui ne touche que le patch ne déclenche rien : `gh workflow run build-flavien.yml --ref arena/a0dd8251-ollama-windows`.
+12. **Logs CI = signatures Azure ~10 min (EOF)** — pour diagnostiquer, émettre `echo "::error title=X::…"` dans les steps et lire via `gh api .../check-runs/<id>/annotations` (fiable).
 
 ## Recette de recovery (conteneur re-provisionné)
 
