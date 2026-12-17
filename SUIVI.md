@@ -5,16 +5,17 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v27` (étape31) — build **50041511118**
+- **Version livrée** : `audit-v28` (étape32) — build **50044600353**
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **31 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v27)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **32 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v28)
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
-| v27 | balayage GetNames matière (SW FR « Matériau »), erreurs traverse visibles, règles « non lible ≠ vide » + avertissement=caveat | 50041511118 |
+| v28 | GetNames/Get3 via sw_get (tuple late-binding P133), tri valeur sans @, bannière matiere_consigne, erreurs GetNotes visibles | 50044600353 |
+| v27 | balayage GetNames matière (SW FR « Matériau »), erreurs traverse visibles, règles « non lible ≠ vide » + avertissement=caveat | 50041511118 ✓ |
 | v26 | notes collectées même si cotes OK (bug repli), diagnostic matière visible + repli notes, « un seul outil par tour » (provider fusionne les parallèles) | 50037783393 ✓ |
 | v25 | matière structurelle (infos.matiere_modele), redondance d'appels (notes [vue]), notes cartouche (walk document), MANQUE discipline, premier angle | 50033556279 ✓ |
 | v24 | bible §12 matières↔traitements ; croisillons POM = normal ; traitement vide = normal ; réparation N-outils | 50027399374 ✓ |
