@@ -108,6 +108,12 @@ test('v31 identité Alice + nommage des vues', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });
 
+// v38 : complétude — une ligne PAR point de checklist, jamais d'omission
+test('v38 gate complétude : ligne par point', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('ONE explicit line per item'), 'ligne par item');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('never silently drop axes'), 'pas d’omission axes');
+});
+
 // v37 : sévérité matière — non-lue API ≠ [BLOQUANT]
 test('v37 matière non lue = secondaire, prime sur bible §2', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('MATERIAL SEVERITY'), 'règle sévérité');

@@ -710,7 +710,10 @@ async function handleAnalyzeView(
         + " Cartouche (matière, traitement) : ne conclus JAMAIS « champ vide » d'une capture qui ne montre "
         + "pas le cartouche — les valeurs API sont dans le dernier audit_drawing (infos.cartouche / "
         + "infos.cartouche_feuille / infos.props_piece) : cite-les ; traitement incompatible avec la matière "
-        + "(bible §12) = anomalie [BLOQUANT].",
+        + "(bible §12) = anomalie [BLOQUANT]."
+        + " RÉPONSE OBLIGATOIRE : UNE LIGNE PAR POINT de la checklist (axes, profondeur, matière, "
+        + "longueur totale & Ø ext, hachures, redondance) avec verdict présent ou manquant — aucun "
+        + "point ne peut être omis, même si la question ne demande que « ce qui manque ».",
       imageMessage: { role: 'user', content: `(Capture de vue — répondez à partir de celle-ci : ${question}\n${ANALYZE_CHECKLIST})`, images: [dataUrl] },
       capture: dataUrl,
     };

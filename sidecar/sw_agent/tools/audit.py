@@ -1672,6 +1672,15 @@ def audit_drawing(ctx: Context, path: str = ""):
             if ref_diag.get("vbs_dbg"):
                 det.insert(0, "VBS dbg: "
                           + " ⏎ ".join(ref_diag["vbs_dbg"])[:200])
+            # v38 : MAIS erreurs_detail est en FIN de JSON (tronquée par l'UI)
+            # → copie courte dans infos, qui elle est visible dans les pastes
+            _d = []
+            if ref_diag.get("vbs_dbg"):
+                _d.append("dbg: " + " ⏎ ".join(ref_diag["vbs_dbg"]))
+            if ref_diag.get("vbs_brut"):
+                _d.append("brut: " + " ⏎ ".join(ref_diag["vbs_brut"]))
+            if _d:
+                report["infos"]["vbs_diag"] = " | ".join(_d)[:400]
         if vbs_summary and len(det) < 6:
             det.append(vbs_summary)
         if walk_doc_err and len(det) < 6:
@@ -1747,7 +1756,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                 report["infos"]["unites"] = _un.get(u, str(u))
         except Exception:  # noqa: BLE001
             pass
-        report["build"] = "audit-v37"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v38"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

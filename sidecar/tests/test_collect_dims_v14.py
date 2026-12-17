@@ -446,7 +446,8 @@ def test_v35_get3_temp_et_echantillon():
     assert 'ref_diag["vbs_brut"]' in src and 'ref_diag["vbs_dbg"]' in src
     assert 'det.insert(0, "VBS brut' in src         # preuves en tête
     assert "PRIME sur bible §2" in src              # matière jamais BLOQUANT (API)
-    assert 'audit-v37' in src
+    assert 'audit-v38' in src
+    assert 'report["infos"]["vbs_diag"]' in src      # preuves dans infos (visible)
     assert A._vbs_arr(['a', 'b"c']) == 'Array("a", "b""c")'
     assert A._vbs_arr([]) == "Array()"
     assert "pièce" in A._vbs_arr(["pièce"])         # cp1252 gère l'accent
