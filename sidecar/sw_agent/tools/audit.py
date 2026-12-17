@@ -360,7 +360,9 @@ def _scan_views(sheets, dims: list[dict], plan_texts: list[str],
                 # v14 : textes des notes du plan (repères M5, profondeurs…).
                 notes_collected = False
                 try:
-                    for nt in (sw_get(view, "GetNotes") or ()):
+                    got = sw_get(view, "GetNotes")
+                    n_notes =0
+                    for nt in (got or ()):
                         if nt is None or len(plan_texts) >= 80:
                             continue
                         typeinfo.flag_methods(nt, "INote")
@@ -369,9 +371,15 @@ def _scan_views(sheets, dims: list[dict], plan_texts: list[str],
                             item = f"[{vname}] {tx}"
                             if item not in plan_texts:
                                 plan_texts.append(item)
+                            n_notes += 1
                     notes_collected = True
-                except Exception:  # noqa: BLE001
-                    pass
+                    if not n_notes and note_errs is not None and len(note_errs) < 6:
+                        note_errs.append(
+                            f"{vname}: GetNotes → {type(got).__name__} vide"
+                        )
+                except Exception as e:  # noqa: BLE001
+                    if note_errs is not None and len(note_errs) < 6:
+                        note_errs.append(f"{vname}: GetNotes {e}")
                 # v26 : si AUCUNE note pour l'instant, on tente la traverse
                 # d'annotations pour les notes — même quand les cotes marchent
                 # (v25 : le walk n'était appelé qu'en repli cotes → notes jamais
@@ -640,30 +648,42 @@ def _matiere_from_model(ref) -> tuple[str | None, str]:
         else:
             names: list[str] = []
             try:
-                r = cpm.GetNames()
+                # v28 : sw_get gère le cas « méthode zero-arg déjà invoquée en
+                # property » (tuple) — l'appel direct cpm.GetNames() levait
+                # « 'tuple' object is not callable » (run v27).
+                r = sw_get(cpm, "GetNames")
                 if isinstance(r, (list, tuple)):
                     names = [str(x) for x in r]
+                elif isinstance(r, str) and r.strip():
+                    names = [r]
             except Exception as e:  # noqa: BLE001
                 errs.append(f"GetNames: {e}")
             # v27 : on balaye TOUS les noms (SW FR = « Matériau » possible) et on
             # garde l'échantillon de noms dans le diagnostic pour cibler au run+1.
             mat_like = [n for n in names
                         if re.search(r"mat.r|material|matter|stoff", n, re.I)]
+            get3_err = ""
             for nm in dict.fromkeys(("Material", "Matière", "Matiere",
                                      *mat_like, *names)):
                 try:
-                    r = cpm.Get3(nm, False, "", "")
+                    r = sw_get(cpm, "Get3", nm, False, "", "")
                     if isinstance(r, tuple):
-                        vals = [x for x in r if isinstance(x, str) and x.strip()
-                                and not x.strip().startswith("<")]
-                        if vals:
-                            return vals[0].strip(), f"propriété custom « {nm} »"
-                    elif isinstance(r, str) and r.strip():
-                        return r.strip(), f"propriété custom « {nm} »"
-                except Exception:  # noqa: BLE001
+                        # (retval, val, resolved) : retenir la valeur SANS « @ »
+                        # ni guillemets (l'expression brute = « SW-Matériau@… »)
+                        cands = [x for x in r if isinstance(x, str) and x.strip()
+                                 and not x.strip().startswith("<")]
+                        cands.sort(key=lambda s: ("@" in s or s.startswith('"')), )
+                        if cands:
+                            return cands[0].strip().strip('"'), f"propriété custom « {nm} »"
+                    elif isinstance(r, str) and r.strip() and not r.startswith("<"):
+                        return r.strip().strip('"'), f"propriété custom « {nm} »"
+                except Exception as e:  # noqa: BLE001
+                    if not get3_err:
+                        get3_err = f"Get3({nm}): {e}"
                     continue
             sample = ", ".join(names[:15]) or "aucune"
-            errs.append(f"props [{sample}] : aucune valeur matière")
+            errs.append(f"props [{sample}] : aucune valeur matière"
+                        + (f" ({get3_err})" if get3_err else ""))
     except Exception as e:  # noqa: BLE001
         errs.append(f"Extension/CPM: {e}")
     return None, " | ".join(errs) or "inconnu"
@@ -996,6 +1016,14 @@ def audit_drawing(ctx: Context, path: str = ""):
                     ref_diag["matiere"] = f"{mat_txt} (lu dans les textes du plan)"
         if report_matiere:
             report["infos"]["matiere_modele"] = report_matiere
+        elif isinstance(ref_diag, dict) and ref_diag.get("matiere"):
+            # v28 : bannière auto-portante — le modèle doit voir la consigne
+            # DANS le JSON (run v27 : il a ignoré la règle de prompt).
+            report["infos"]["matiere_consigne"] = (
+                "MATIÈRE NON LISIBLE PAR L'API — écrire « Matière : à confirmer "
+                "manuellement » [secondaire] ; ne JAMAIS dire « vide » ou "
+                "« non renseignée »."
+            )
         det = report.setdefault("erreurs_detail", [])
         if walk_doc_err and len(det) < 6:
             det.append(f"traverse annotations (document) : {walk_doc_err}")
@@ -1043,7 +1071,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v27"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v28"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

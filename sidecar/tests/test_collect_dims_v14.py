@@ -347,3 +347,26 @@ def test_matiere_diag_contient_props():
     val, diag = A._matiere_from_model(_M())
     assert val == "POM C"
     assert "Matériau" in diag
+
+
+# ---------- v28 : GetNames exposé en tuple (late-binding) ----------
+def test_matiere_getnames_tuple():
+    class _CPM:
+        GetNames = ("Titre", "Matériau")   # zéro-arg déjà invoquée → tuple
+
+        def Get3(self, nm, cached, v, r):
+            if nm == "Matériau":
+                return (True, '"SW-Matériau@De base@X.SLDPRT"', "POM C")
+            return (False, "", "")
+
+    class _Ext:
+        def CustomPropertyManager(self, cfg):
+            return _CPM()
+
+    class _M:
+        Extension = _Ext()
+
+    val, diag = A._matiere_from_model(_M())
+    # tri : la valeur résolue (sans @) prime sur l'expression brute
+    assert val == "POM C"
+    assert "Matériau" in diag
