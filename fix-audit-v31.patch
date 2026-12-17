@@ -11,29 +11,41 @@ index b1bed70..7d9de06 100644
  
  <p align="center">
    <strong>Let AI operate SolidWorks — not generate macros.</strong>
+diff --git a/electron-builder.yml b/electron-builder.yml
+index 42eb6d1..47d7e1d 100644
+--- a/electron-builder.yml
++++ b/electron-builder.yml
+@@ -1,5 +1,5 @@
+ appId: com.flaviensaillard.assistant-solidworks
+-productName: Assistant Solidworks Flavien
++productName: Alice Solidworks assistante
+ copyright: Copyright © 2026 Flavien
+ 
+ directories:
+@@ -57,9 +57,9 @@ nsis:
+   runAfterFinish: true
+   createDesktopShortcut: always
+   createStartMenuShortcut: true
+-  shortcutName: Assistant Solidworks Flavien
++  shortcutName: Alice Solidworks assistante
+   artifactName: '${productName}-Setup-${version}-${arch}.${ext}'
+-  uninstallDisplayName: Assistant Solidworks Flavien
++  uninstallDisplayName: Alice Solidworks assistante
+   # our own uninstaller asks before touching settings / history (see installer.nsh);
+   # electron-builder's flag would delete them unconditionally
+   deleteAppDataOnUninstall: false
 diff --git a/package.json b/package.json
-index 446cfac..b8d7b75 100644
+index 446cfac..86d5666 100644
 --- a/package.json
 +++ b/package.json
-@@ -1,7 +1,17 @@
+@@ -1,6 +1,6 @@
  {
    "name": "assistant-solidworks-flavien",
 -  "productName": "Assistant Solidworks Flavien",
 +  "productName": "Alice Solidworks assistante",
    "version": "0.2.134",
-+  "build": {
-+    "files": [
-+      "**/*",
-+      "dist/**/*"
-+    ],
-+    "icon": "assets/icon.ico",
-+    "win": {
-+      "icon": "assets/icon.ico"
-+    }
-+  },
    "description": "Assistant IA open source pour SolidWorks — parlez à votre CAD.",
    "keywords": [
-     "solidworks",
 diff --git a/sidecar/guidance/normes-dessin.md b/sidecar/guidance/normes-dessin.md
 index abbe36b..9bc1028 100644
 --- a/sidecar/guidance/normes-dessin.md
