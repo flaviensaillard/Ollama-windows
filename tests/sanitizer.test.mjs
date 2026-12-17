@@ -37,7 +37,7 @@ test('sanitizer: 正常 VBA 通过', () => {
 test('sanitizer: Python os.system 被拦截', () => {
   const r = validateScript('import os\nos.system("ls")', 'python');
   assert.equal(r.safe, false);
-  assert.ok(r.issues.some((i) => /命令执行/.test(i)));
+  assert.ok(r.issues.some((i) => /Exécution de commande/.test(i)));
 });
 
 test('sanitizer: Python subprocess 被拦截', () => {

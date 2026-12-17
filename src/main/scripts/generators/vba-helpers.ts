@@ -62,7 +62,7 @@ ${indented}
 
     Exit Sub
 ErrorHandler:
-    MsgBox "脚本执行出错: " & Err.Description, vbCritical, "Assistant Solidworks Flavien"
+    MsgBox "Échec d'exécution : " & Err.Description, vbCritical, "Assistant Solidworks Flavien"
 End Sub
 `;
 }
@@ -74,7 +74,7 @@ Set swApp = Application.SldWorks
 Set swModel = swApp.ActiveDoc
 
 If swModel Is Nothing Then
-    MsgBox "请先打开一个文档", vbExclamation
+    MsgBox "Veuillez d'abord ouvrir un document", vbExclamation
     Exit Sub
 End If`;
 

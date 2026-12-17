@@ -27,6 +27,7 @@ import type { LLMAdapter } from '../llm/adapter';
 import type { ChatMessage, ToolCall, VisionConfig } from '../../shared/types';
 import type { SWSidecar } from '../com/sw-sidecar';
 import { truncateMessages } from '../llm/context-window';
+import { withRetry } from './retry';
 import { analyzeImage } from '../llm/vision';
 import { stripThinking } from '../llm/thinking';
 import type { LLMResponse } from '../../shared/types';
@@ -99,6 +100,17 @@ Rules for this turn — read them before acting:
 4. Do not invent tool outputs, warnings, or feature names. Fabricated results are the worst failure mode: they look done but leave nothing real in the model.
 5. Work in stages: sketch → extrude/cut → verify (list_features / bounding_box / analyze_view). After each stage, call the next tool; do not stall waiting for permission.
 6. When a tool errors, report the ORIGINAL error text and stop that path — do not silently retry with invented variations.`;
+// v14 : le modèle en FR appelait « analyze_vue » (variante inventée) → outil
+// inconnu → « Je continue. » à vide. On normalise avant tout dispatch.
+const TOOL_ALIASES: Record<string, string> = {
+  analyze_vue: 'analyze_view',
+  capture_vue: 'capture_view',
+  list_vues: 'list_drawing_views',
+  list_vues_du_plan: 'list_drawing_views',
+  auditer_le_plan: 'audit_drawing',
+  audit_le_plan: 'audit_drawing',
+};
+
 const VIRTUAL_TOOLS = [
   {
     type: 'function',
@@ -109,7 +121,10 @@ const VIRTUAL_TOOLS = [
         + 'answers your question about it — call it repeatedly to ask follow-up questions and drill in. '
         + 'To interrogate the SAME snapshot across several questions (so the view cannot drift between them), '
         + 'pass recapture:false to reuse the last screenshot; to look from a new angle first call '
-        + 'set_view_orientation / rotate_view, then analyze_view (recapture defaults to true).',
+        + 'set_view_orientation / rotate_view, then analyze_view (recapture defaults to true). '
+        + 'For DRAWING sheets, systematically check in your questions: axis/centre lines present '
+        + 'on every cylinder and hole, ONE thread depth dimension per tapped hole, complete '
+        + 'title block, and remember hatching = section only (never knurling).',
       parameters: {
         type: 'object',
         properties: {
@@ -178,7 +193,7 @@ function fmtResult(name: string, r: { ok: boolean; data?: any; error?: string; c
 
 /** P5: canonical tool-result message */
 function toolMsg(call: ToolCall, resultText: string): ChatMessage {
-  return { role: 'tool', toolCallId: call.id ?? call.name, content: resultText };
+  return { role: 'tool', toolCallId: call.id || call.name, content: resultText };
 }
 
 export async function runSidecarAgent(
@@ -190,6 +205,8 @@ export async function runSidecarAgent(
   const maxRounds = opts.maxRounds ?? 24; // P30: 12 was too tight for real modeling sessions
   let history: ChatMessage[] = [...messages];
   let nudged = false;
+  // v15: auto-relances quand le fournisseur tronque la sortie (finish_reason=length)
+  let autoContinues = 0;
   let lastHadReasoning = false;
   let finalText = '';
   let backupDone = false;
@@ -216,20 +233,20 @@ export async function runSidecarAgent(
       const shots = msg.images;
       delete msg.images;
       if (!opts.visionConfig) {
-        msg.content = `${msg.content}\n\n（用户附了 ${shots.length} 张图，但当前主模型不支持读图、也未配置备用视觉模型 —— 请让用户在「设置 → 视觉理解」里配置，或用文字描述问题。）`;
+        msg.content = `${msg.content}\n\n（L'utilisateur a joint ${shots.length} image(s) : le modèle principal ne supporte pas les images et aucun modèle visuel de secours n'est configuré. Demandez à l'utilisateur de le faire dans « Réglages → Compréhension visuelle », ou décrivez le problème en texte.）`;
         continue;
       }
       for (let i = 0; i < shots.length; i++) {
         try {
           const desc = await analyzeImage({
-            question: msg.content || '请详细描述这张图里的内容与可见问题。',
+            question: msg.content || 'Décrivez en détail le contenu de cette image et les problèmes visibles.',
             imageDataUrl: shots[i],
             config: opts.visionConfig,
             signal: opts.signal,
           });
-          msg.content = `${msg.content}\n\n【用户附图 ${i + 1} 的视觉分析】${clip(stripThinking(desc) || desc)}`;
+          msg.content = `${msg.content}\n\n[Analyse visuelle de l'image ${i + 1} jointe par l'utilisateur]${clip(stripThinking(desc) || desc)}`;
         } catch (e) {
-          msg.content = `${msg.content}\n\n（附图 ${i + 1} 分析失败：${errText(e)}）`;
+          msg.content = `${msg.content}\n\n(Échec de l'analyse de l'image ${i + 1} : ${errText(e)})`;
         }
       }
     }
@@ -304,7 +321,7 @@ export async function runSidecarAgent(
   const addCall = (name: string) => actualCalls.add(name);
 
   for (let round = 0; round < maxRounds; round++) {
-    if (opts.signal?.aborted) throw new Error('已取消');
+    if (opts.signal?.aborted) throw new Error('Annulé');
     // P131: the request also carries the system prompt and every tool schema — count them
     // (they never were: the prompt slot got '' and the model slot got the request id).
     history = truncateMessages(history, overhead, opts.model ?? '', opts.contextWindow);
@@ -327,7 +344,7 @@ export async function runSidecarAgent(
     if (round === maxRounds - 3) {
       history.push({
         role: 'system',
-        content: `(仅剩 ${maxRounds - round} 轮工具调用预算。请尽快收敛：完成剩余最关键的步骤，或停止调用工具并总结当前进展与模型状态。)`,
+        content: `(Plus que ${maxRounds - round} tour(s) d'appels d'outils. Convergez vite : terminez les étapes critiques restantes, ou arrêtez les outils et résumez l'avancement et l'état du modèle.)`,
       });
     }
 
@@ -374,6 +391,15 @@ export async function runSidecarAgent(
       opts.onEvent?.({ type: 'text', text: resp.content });
     }
     if (!resp.toolCalls || resp.toolCalls.length === 0) {
+      // v15: the provider cut the output mid-sentence (finish_reason=length) — the
+      // user used to type "Continue" by hand after every long answer. Relance the
+      // model automatically; cap at 3 so a pathological loop still ends the turn.
+      if (resp.finishReason === 'length' && (resp.content ?? '').trim() && autoContinues < 3) {
+        autoContinues++;
+        history.push({ role: 'assistant', content: resp.content ?? '', reasoning: resp.reasoning });
+        history.push({ role: 'user', content: 'Continue.' });
+        continue;
+      }
       // P80: a reasoning model can spend an entire round thinking and return NO content
       // and NO tool calls. That is a real API outcome, not an error — but the loop had no
       // branch for it, so the turn fell through to "done" with nothing to show, or threw.
@@ -383,8 +409,8 @@ export async function runSidecarAgent(
         nudged = true;
         history.push({
           role: 'user',
-          content: '你已经想清楚了方案，现在直接调用工具执行。不要重新分析，也不需要我批准；'
-                 + '如果某个工具不可用，就先执行其余步骤，最后如实告诉我哪一步没做成。',
+          content: "Vous avez déjà réfléchi au plan : appelez directement les outils pour l'exécuter. Ne réanalysez pas, aucune approbation n'est nécessaire ;"
+                 + "si un outil est indisponible, exécutez les autres étapes puis dites-moi honnêtement laquelle n'a pas été faite.",
         });
         continue;
       }
@@ -401,7 +427,7 @@ export async function runSidecarAgent(
         });
         history.push({
           role: 'user',
-          content: '按上述方案继续执行，现在开始调用工具。不需要我批准，遇到需要确认的破坏性操作时系统会自动询问我。',
+          content: "Continuez selon le plan ci-dessus en appelant les outils maintenant. Aucune approbation n'est nécessaire : le système me demandera automatiquement confirmation pour les opérations destructrices.",
         });
         continue;
       }
@@ -428,8 +454,9 @@ export async function runSidecarAgent(
     });
 
     for (const call of resp.toolCalls) {
-      if (opts.signal?.aborted) throw new Error('已取消');
+      if (opts.signal?.aborted) throw new Error('Annulé');
       addCall(call.name);  // P115: audit trail — this tool was REALLY invoked
+      call.name = TOOL_ALIASES[call.name] ?? call.name;  // v14: FR aliases (analyze_vue → analyze_view)
 
       // P107: guard EVERY call — an exception here (RPC timeout, SW hiccup) used to
       // abort the whole loop, leaving the remaining tool_calls WITHOUT tool responses
@@ -440,7 +467,7 @@ export async function runSidecarAgent(
         if (off.has(call.name)) {
           // Not advertised, so this is the model recalling a name from elsewhere. Say so
           // plainly instead of executing it.
-          const resultText = `⛔ ${call.name} 已被用户在「工具」页关闭，本次会话不可用。请改用其他工具完成，或告知用户需要开启它。`;
+          const resultText = `⛔ ${call.name} a été désactivé par l'utilisateur dans l'onglet Outils et n'est pas disponible pour cette session. Utilisez un autre outil, ou dites à l'utilisateur de l'activer.`;
           call.result = resultText;
           opts.onEvent?.({ type: 'tool_result', toolCall: call });
           history.push(toolMsg(call, resultText));
@@ -484,7 +511,7 @@ export async function runSidecarAgent(
           // wantsConfirm() guarantees opts.confirmTool is defined when it returns true
           const ok = await opts.confirmTool!(call);
           if (!ok) {
-            const r = `⛔ 用户拒绝执行 ${call.name}`;
+            const r = `⛔ L'utilisateur a refusé l'exécution de ${call.name}`;
             call.result = r;
             history.push(toolMsg(call, r));
             opts.onEvent?.({ type: 'tool_result', toolCall: call });
@@ -509,7 +536,7 @@ export async function runSidecarAgent(
           onStillRunning: (ms) => {
             if (ms - lastNote < 60_000) return;
             lastNote = ms;
-            opts.onEvent?.({ type: 'text', text: `\n（${call.name} 已运行 ${Math.round(ms / 1000)} s，SolidWorks 仍在执行，继续等待…）\n` });
+            opts.onEvent?.({ type: 'text', text: `\n[${call.name}] toujours en cours (${Math.round(ms / 1000)} s) — SolidWorks travaille, veuillez patienter…\n` });
           },
         });
         // P130: stash the wall-clock duration on the call so the UI card and the session
@@ -557,14 +584,14 @@ export async function runSidecarAgent(
       const orphans = m.toolCalls.filter((c) => !answered.has(c.id ?? c.name));
       if (!orphans.length) break; // this assistant turn is fully answered; nothing older can be orphaned past it
       for (const c of orphans) {
-        const resultText = `⚠️ ${c.name} 未执行（会话在工具调用中途结束）——如有需要请重新发起。`;
+        const resultText = `⚠️ ${c.name} non exécuté (la session s'est terminée en plein appel d'outil) — relancez si nécessaire.`;
         history.push(toolMsg(c, resultText));
       }
       break;
     }
     history.push({
       role: 'system',
-      content: '(已达到最大工具调用轮数。请不要再调用工具：总结你已完成的操作、当前模型的状态、以及未完成的部分。)',
+      content: "(Nombre maximal d'appels d'outils atteint. N'appelez plus d'outils : résumez ce qui a été fait, l'état actuel du modèle et ce qui reste à faire.)",
     });
     // P131: pass the real tool list — Anthropic rejects a history containing tool_use /
     // tool_result blocks when the request declares no tools, so on every Claude model
@@ -576,14 +603,14 @@ export async function runSidecarAgent(
     }
   } catch { /* summary is best-effort */ }
 
-  opts.onEvent?.({ type: 'error', error: `达到最大轮数(${maxRounds})，已停止。` });
+  opts.onEvent?.({ type: 'error', error: `Nombre maximal de tours (${maxRounds}) atteint — arrêt.` });
   // P80: distinguish "ran out of rounds while working" from "produced nothing at all" —
   // they need different responses from the user, and lumping them together as one message
   // hid the second case entirely.
   if (!finalText.trim()) {
-    const msg = `模型连续 ${maxRounds} 轮没有产出可执行的动作`
-      + `（最后一轮${lastHadReasoning ? '只有思考、没有工具调用' : '返回为空'}）。`
-      + '可能是任务描述太宽泛，或推理深度设得过高——试着把任务拆小，或在设置里把推理深度调低。';
+    const msg = `Le modèle n'a produit aucune action exécutable pendant ${maxRounds} tours`
+      + `（dernier tour : ${lastHadReasoning ? 'seulement de la réflexion, aucun appel d\'outil' : 'réponse vide'}）。`
+      + "La tâche est peut-être trop vague ou le niveau de raisonnement trop élevé — divisez la tâche, ou baissez le raisonnement dans les réglages.";
     opts.onEvent?.({ type: 'error', error: msg });
     return msg;
   }
@@ -615,9 +642,9 @@ async function handleRunMacro(
   const lint = lintMacro(code);
   const notes = formatLintIssues(lint.issues);
   if (!lint.ok) {
-    return '⛔ 宏未通过静态检查，没有执行（这些问题在 VBA 里不会报错，只会静默产生错误几何）：\n'
+    return "⛔ La macro a échoué au contrôle statique et n'a pas été exécutée (ces problèmes ne sont pas des erreurs VBA : ils produisent silencieusement une géométrie fausse) :\n"
       + notes
-      + '\n\n修好后重试，或者改用现成工具 —— 它们会替你换算单位、搜索本机可用的 API 参数个数、按语义选面选边。';
+      + "\n\nCorrigez puis réessayez, ou utilisez les outils existants : ils convertissent les unités, cherchent le bon nombre de paramètres API et sélectionnent faces/arêtes par sens.";
   }
 
   const check = validateScript(code, 'vba');
@@ -628,7 +655,7 @@ async function handleRunMacro(
   await ensureBackup();
   try {
     const r = await opts.runMacro(code);
-    const tail = notes ? `\n\n静态检查提醒：\n${notes}` : '';
+    const tail = notes ? `\n\nAvertissement du contrôle statique :\n${notes}` : '';
     if (!r.success) {
       return `❌ run_macro failed: ${clip(r.error ?? 'unknown error')}${tail}`;
     }
@@ -649,7 +676,7 @@ async function handleAnalyzeView(
   opts: SidecarAgentOptions,
   lastCapture: string | null,
 ): Promise<AnalyzeViewResult> {
-  const question = String(call.parameters?.question ?? '请描述当前零件状态');
+  const question = String(call.parameters?.question ?? "Décrivez l'état actuel de la pièce");
   const recapture = call.parameters?.recapture !== false; // default true
 
   // P19: resolve the image — fresh capture, or reuse the cached snapshot for a follow-up question
@@ -660,11 +687,11 @@ async function handleAnalyzeView(
     reused = true;
   } else {
     const cap = await sidecar.call('capture_view', {});
-    if (!cap.ok) return { resultText: `截屏失败：${cap.error}` };
+    if (!cap.ok) return { resultText: `Échec de la capture d'écran : ${cap.error}` };
     try {
       dataUrl = opts.imageToDataUrl(cap.data.image_path, cap.data.format);
     } catch (e) {
-      return { resultText: `图像读取失败：${errText(e)}` };
+      return { resultText: `Échec de la lecture de l'image : ${errText(e)}` };
     }
   }
 
@@ -673,11 +700,13 @@ async function handleAnalyzeView(
     opts.onEvent?.({ type: 'image' });
     if (reused) {
       // The image is already in history from the earlier call — just steer the model to it
-      return { resultText: `请参考上一张视图截图回答：${question}`, capture: dataUrl };
+      return { resultText: `Répondez en vous référant à la capture de vue précédente : ${question}`, capture: dataUrl };
     }
     return {
-      resultText: '已截取当前视图，图像见下一条消息，请据此继续。',
-      imageMessage: { role: 'user', content: `（视图截图，请据此回答：${question}）`, images: [dataUrl] },
+      resultText: "Capture de la vue actuelle effectuée ; l'image est dans le message suivant, continuez à partir d'elle."
+        + " AVANT d'écrire un rapport d'audit : appelle read_guidance('normes') — source autoritaire sur "
+        + "hachures vs moletage, profondeurs de filetage et complétude ; ne juge jamais ces points sur l'image seule.",
+      imageMessage: { role: 'user', content: `(Capture de vue — répondez à partir de celle-ci : ${question})`, images: [dataUrl] },
       capture: dataUrl,
     };
   }
@@ -690,16 +719,16 @@ async function handleAnalyzeView(
       const raw = await analyzeImage({ question, imageDataUrl: dataUrl, config: opts.visionConfig, signal: opts.signal });
       const desc = stripThinking(raw) || raw;  // P50: vision models emit <think> too
       opts.onEvent?.({ type: 'image' });
-      const tag = reused ? '【视觉分析·同一截图】' : '【视觉分析】';
+      const tag = reused ? '[Analyse visuelle · même capture]' : '[Analyse visuelle]';
       return { resultText: `${tag}${clip(desc)}`, capture: dataUrl };
     } catch (e) {
       // P29: e may be an LLMErrorInfo object — String(e) printed "[object Object]" and hid the real cause
-      return { resultText: `视觉模型分析失败：${errText(e)}` };
+      return { resultText: `Échec de l'analyse par le modèle visuel : ${errText(e)}` };
     }
   }
 
   return {
-    resultText: '主模型未开启视觉输入，且未配置备用视觉模型。请在「设置」中勾选“主模型支持视觉理解”（推荐，主模型可直接读图），或配置一个备用视觉模型。',
+    resultText: "Le modèle principal n'a pas la vision et aucun modèle visuel de secours n'est configuré. Cochez « Le modèle principal gère les images » dans les Réglages (recommandé), ou configurez un modèle visuel de secours.",
   };
 }
 
@@ -734,7 +763,7 @@ async function runTurn(
         break;
     }
   }
-  if (!final) throw new Error('流式响应未返回结果');
+  if (!final) throw new Error("Le flux n'a pas renvoyé de résultat");
   return { ...final, streamed: true };
 }
 
@@ -749,22 +778,10 @@ async function runTurnWithRetry(
   history: ChatMessage[],
   tools: any[],
   opts: SidecarAgentOptions,
-  retries = 2,
+  retries = 4,
+  delay?: (attempt: number) => number,
 ): Promise<LLMResponse & { streamed?: boolean }> {
-  const TRANSIENT = new Set(['LLM_TIMEOUT', 'LLM_NETWORK_ERROR']);
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await runTurn(adapter, history, tools, opts);
-    } catch (e) {
-      const code = (e as any)?.code;
-      const msg = errText(e).toLowerCase();
-      const transient = TRANSIENT.has(code)
-        || /timeout|eai_again|enotfound|econnreset|econnrefused|etimedout|temporarily/.test(msg);
-      if (!transient || attempt >= retries || opts.signal?.aborted) throw e;
-      opts.onEvent?.({ type: 'text', text: `（网络波动，自动重试 ${attempt + 1}/${retries}…）` });
-      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
-    }
-  }
+  return withRetry(() => runTurn(adapter, history, tools, opts), opts, retries, delay);
 }
 
 /**

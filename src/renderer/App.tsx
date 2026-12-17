@@ -197,8 +197,8 @@ export default function App() {
         setMessages((prev) => [...prev, {
           role: 'system',
           content: result.success
-            ? `[脚本执行结果] ✅ 成功 (${result.duration}ms)${result.output ? `：${result.output.slice(0, 800)}` : ''}`
-            : `[脚本执行结果] ❌ 失败：${(result.error ?? '未知错误').slice(0, 800)}`,
+            ? `[Résultat du script] ✅ Succès (${result.duration} ms)${result.output ? ` : ${result.output.slice(0, 800)}` : ''}`
+            : `[Résultat du script] ❌ Échec : ${(result.error ?? 'erreur inconnue').slice(0, 800)}`,
           timestamp: Date.now(),
         }]);
       } finally {

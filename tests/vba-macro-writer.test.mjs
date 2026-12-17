@@ -26,7 +26,7 @@ Sub main()
 
     Exit Sub
 ErrorHandler:
-    MsgBox "脚本执行出错: " & Err.Description, vbCritical, "Millwright"
+    MsgBox "Échec d'exécution : " & Err.Description, vbCritical, "Millwright"
 End Sub
 `;
 
@@ -106,7 +106,7 @@ test('结果文件路径直接嵌入(无反斜杠双写)', () => {
 test('runner 在 Err 非零时调 SWCP_Fail,成功时写结果文件(Unicode)', () => {
   const vbs = vbaToVbs(WRAPPED_VBA, { resultFilePath: 'C:\\t\\r.json' });
   assert.match(vbs, /If Err\.Number <> 0 Then/);
-  assert.match(vbs, /SWCP_WriteResult True, "脚本执行完成"/);
+  assert.match(vbs, /SWCP_WriteResult True, "Script exécuté"/);
   assert.match(vbs, /CreateTextFile\(SWCP_RESULT_PATH, True, True\)/);
 });
 
@@ -170,7 +170,7 @@ test('checkVbsCompatibility 合法代码无误报', () => {
 });
 
 // P133: run_macro promised "swApp and Part are already bound" — nothing bound them, and a
-// runtime error inside the entry Sub still ended as "脚本执行完成".
+// runtime error inside the entry Sub still ended as "Script exécuté".
 test('P133: swApp / Part / swModel are bound when the macro uses them', () => {
   const vbs = vbaToVbs('Debug = Part.GetTitle', { resultFilePath: 'C:\\r.json' });
   assert.match(vbs, /Set swApp = SWCP_ConnectSW\(\)\n\s*Set Part = swApp\.ActiveDoc\n\s*Set swModel = Part/);

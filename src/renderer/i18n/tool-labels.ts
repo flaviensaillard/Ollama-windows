@@ -102,6 +102,7 @@ export const TOOL_LABELS: LabelMap = {
   insert_bom: { zh: '插入材料明细表', en: 'Insert BOM', fr: 'Insérer la nomenclature' },
   add_drawing_note: { zh: '添加注释', en: 'Add note', fr: 'Ajouter une note' },
   list_drawing_views: { zh: '列出工程图视图', en: 'List drawing views', fr: 'Lister les vues du plan' },
+audit_drawing: { zh: '审计图纸', en: 'Audit drawing', fr: 'Auditer le plan' },
   // reference
   create_plane: { zh: '创建基准面', en: 'Create plane', fr: 'Créer un plan' },
   create_axis: { zh: '创建基准轴', en: 'Create axis', fr: 'Créer un axe' },
@@ -109,6 +110,7 @@ export const TOOL_LABELS: LabelMap = {
   // export
   export_stl: { zh: '导出 STL', en: 'Export STL', fr: 'Exporter en STL' },
   export_file: { zh: '导出文件', en: 'Export file', fr: 'Exporter un fichier' },
+  batch_export: { zh: '批量导出', en: 'Batch export', fr: 'Export en lot' },
   // meta
   read_guidance: { zh: '读取规则', en: 'Read guidance', fr: 'Lire les consignes' },
   search_files: { zh: '搜索文件', en: 'Search files', fr: 'Rechercher des fichiers' },

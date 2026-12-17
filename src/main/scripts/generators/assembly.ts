@@ -12,7 +12,7 @@ export function insertComponent(params: { filePath: string }): string {
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.GetType <> 2 Then  ' 2 = Assembly
-    MsgBox "当前文档不是装配体", vbExclamation
+    MsgBox "Le document actuel n'est pas un assemblage", vbExclamation
     Exit Sub
 End If
 
@@ -25,7 +25,7 @@ Set swComp = swAssembly.AddComponent5( _
     0, "", False, "", 0, 0, 0)
 
 If swComp Is Nothing Then
-    MsgBox "插入组件失败。请检查文件路径是否存在。", vbExclamation
+    MsgBox "Échec de l'insertion du composant. Vérifiez que le chemin du fichier existe.", vbExclamation
 End If`;
   return wrapMain(body);
 }
@@ -51,14 +51,14 @@ export function addMate(params: { type: keyof typeof MATE_TYPE_MAP | string }): 
   const mateType = MATE_TYPE_MAP[params.type];
   if (mateType === undefined) {
     // 不抛异常,在生成的脚本里提醒 —— 生成器本身要容错,错误参数留给运行时处理
-    const body = `MsgBox "未知配合类型: ${params.type}", vbCritical`;
+    const body = `MsgBox "Type de liaison inconnu : ${params.type}", vbCritical`;
     return wrapMain(body);
   }
 
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.GetType <> 2 Then
-    MsgBox "当前文档不是装配体", vbExclamation
+    MsgBox "Le document actuel n'est pas un assemblage", vbExclamation
     Exit Sub
 End If
 
@@ -66,7 +66,7 @@ Dim swSelMgr As SelectionMgr
 Set swSelMgr = swModel.SelectionManager
 
 If swSelMgr.GetSelectedObjectCount2(-1) < 2 Then
-    MsgBox "请先选择两个要配合的实体(面/边/点/轴)", vbExclamation
+    MsgBox "Sélectionnez d'abord deux entités à lier (face/arête/point/axe)", vbExclamation
     Exit Sub
 End If
 
@@ -82,7 +82,7 @@ Dim errStatus As Long
 swAssembly.AddMate5 ${mateType}, 1, False, 0, 0, 0, 0, 0, 0, 0, 0, False, False, 0, errStatus
 
 If errStatus <> 0 Then
-    MsgBox "配合添加失败 (错误码 " & errStatus & ")", vbExclamation
+    MsgBox "Échec de l'ajout de la liaison (code d'erreur " & errStatus & ")", vbExclamation
 End If`;
   return wrapMain(body);
 }

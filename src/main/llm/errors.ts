@@ -57,7 +57,7 @@ export function toLLMError(err: unknown, context?: string): LLMErrorInfo {
     if (name === 'AbortError') {
       return {
         code: 'LLM_CANCELLED',
-        message: '请求已取消',
+        message: 'Requête annulée',
       };
     }
   }
@@ -71,7 +71,7 @@ export function toLLMError(err: unknown, context?: string): LLMErrorInfo {
     if (code && NETWORK_ERROR_CODES.has(code)) {
       return {
         code: code === 'ETIMEDOUT' ? 'LLM_TIMEOUT' : 'LLM_NETWORK_ERROR',
-        message: `网络连接失败 (${code})`,
+        message: `Échec de connexion réseau (${code})`,
         raw: e.message,
       };
     }
@@ -84,11 +84,11 @@ export function toLLMError(err: unknown, context?: string): LLMErrorInfo {
       const name = netMatch[1].toUpperCase();
       const isTimeout = /timed_out|connection_timeout/i.test(name);
       const hint = /name_not_resolved|dns_/i.test(name)
-        ? '（DNS 解析失败——请检查本机网络 / 代理 / hosts 配置，或确认 API 地址拼写）'
+        ? '(Échec de résolution DNS — vérifiez le réseau local / proxy / hosts, ou l\'orthographe de l\'adresse API)'
         : '';
       return {
         code: isTimeout ? 'LLM_TIMEOUT' : 'LLM_NETWORK_ERROR',
-        message: `网络连接失败 (net::ERR_${name})${hint}`,
+        message: `Échec de connexion réseau (net::ERR_${name})${hint}`,
         raw: netMsg,
       };
     }
@@ -101,15 +101,15 @@ export function toLLMError(err: unknown, context?: string): LLMErrorInfo {
     if (msg.includes('terminated') || code === 'UND_ERR_SOCKET' || code === 'UND_ERR_HEADERS_TIMEOUT') {
       return {
         code: 'LLM_NETWORK_ERROR',
-        message: '连接被服务器中断 —— 推理模型思考可能超出了单次输出上限（maxTokens）。'
-          + '可以在设置里把「单次最大输出 token」调大（如 131072），或降低思考级别。',
+        message: 'Connexion interrompue par le serveur — la réflexion du modèle a peut-être dépassé la limite de sortie unique (maxTokens).'
+          + 'Augmentez « tokens de sortie max par appel » dans les Réglages (ex. 131072), ou baissez le niveau de raisonnement.',
         raw: e.message,
       };
     }
   }
 
   const message =
-    err instanceof Error ? err.message : typeof err === 'string' ? err : '未知错误';
+    err instanceof Error ? err.message : typeof err === 'string' ? err : 'erreur inconnue';
 
   return {
     code: 'LLM_UNKNOWN',

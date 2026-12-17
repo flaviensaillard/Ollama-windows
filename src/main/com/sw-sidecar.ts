@@ -111,6 +111,9 @@ const SLOW_TOOLS: Record<string, number> = {
   diagnose_document: 120_000,
   export_file: 180_000,
   export_stl: 180_000,
+  // Batch export : des dizaines de documents ouverts/exportés/fermés — le défaut
+  // (60 s → cap 180 s → retry = 240 s) tuait le lot en route.
+  batch_export: 300_000,
   create_drawing_of: 180_000,
   insert_model_dimensions: 120_000,
   open_document: 120_000,
@@ -151,8 +154,8 @@ export class SWSidecar {
     if (!this.proc) this.spawnProc();
     await new Promise<void>((resolve, reject) => {
       if (this.ready) return resolve();
-      if (!this.proc) return reject(new Error('Python 组件未能启动'));
-      const t = setTimeout(() => { remove(); reject(new Error('Python 组件启动超时' + this.stderrTail())); }, 10_000);
+      if (!this.proc) return reject(new Error("Le composant Python n'a pas démarré"));
+      const t = setTimeout(() => { remove(); reject(new Error('Démarrage du composant Python trop long (timeout)' + this.stderrTail())); }, 10_000);
       const waiter: ReadyWaiter = {
         resolve: () => { clearTimeout(t); resolve(); },
         reject: (e: Error) => { clearTimeout(t); reject(e); },
@@ -181,13 +184,13 @@ export class SWSidecar {
       if (this.lastStderr.length > 30) this.lastStderr.shift();
     });
     proc.on('exit', (code) => {
-      this.opts.onLog?.(`[sidecar] 退出 code=${code}`);
+      this.opts.onLog?.(`[sidecar] arrêt, code=${code}`);
       if (this.proc === proc) this.proc = null;
-      this.cleanup(new Error(`Python 组件已退出 (code=${code})${this.stderrTail()}`));
+      this.cleanup(new Error(`Le composant Python s'est arrêté (code=${code})${this.stderrTail()}`));
     });
     proc.on('error', (e) => {
       if (this.proc === proc) this.proc = null;
-      this.cleanup(new Error(`Python 组件启动失败（未找到 python？）：${e.message}`));
+      this.cleanup(new Error(`Échec du démarrage du composant Python (python introuvable ?) : ${e.message}`));
     });
   }
 
@@ -244,7 +247,7 @@ export class SWSidecar {
         o.signal?.removeEventListener('abort', onAbort);
         resolve(r);
       };
-      const onAbort = () => settle({ ok: false, code: 'CANCELLED', error: '已取消' });
+      const onAbort = () => settle({ ok: false, code: 'CANCELLED', error: 'Annulé' });
       if (o.signal?.aborted) return onAbort();
       o.signal?.addEventListener('abort', onAbort, { once: true });
       const turn = this.tail.then(() => (settled ? undefined : this.send(method, params, o).then(settle)));
@@ -254,7 +257,7 @@ export class SWSidecar {
 
   private send(method: string, params: any, o: RpcOptions): Promise<SidecarResult> {
     if (!this.proc || !this.proc.stdin.writable) {
-      return Promise.resolve({ ok: false, code: 'NO_CONNECTION', error: 'Python 组件未运行——请安装 Python + pywin32，或忽略此错误（将自动使用内置 VBS 引擎）' });
+      return Promise.resolve({ ok: false, code: 'NO_CONNECTION', error: "Le composant Python n'est pas en cours — installez Python + pywin32, ou ignorez ce message (le moteur VBS intégré sera utilisé)" });
     }
     const id = this.nextId++;
     const label = method === 'call' ? `call:${params?.name ?? '?'}` : method;
@@ -270,7 +273,7 @@ export class SWSidecar {
         this.pending.delete(id);
         this.updateRunning();
         this.opts.onLog?.(`[sidecar] ${label} TIMEOUT after ${Date.now() - startedAt}ms (budget ${b}ms, cap ${cap}ms, pending=${this.pending.size}, running=${this.runningTool ?? '-'})`);
-        resolve({ ok: false, code: 'TIMEOUT', error: `Python 组件调用超时：${label}`, durationMs: Date.now() - startedAt });
+        resolve({ ok: false, code: 'TIMEOUT', error: `Délai dépassé pour l'appel au composant Python : ${label}`, durationMs: Date.now() - startedAt });
       };
       const timer = setTimeout(onTimeout, b);
       const hardTimer = cap > b ? setTimeout(onTimeout, cap) : undefined;
@@ -310,8 +313,8 @@ export class SWSidecar {
       // same op_id → cached result when the job lands; one more budget, no extension
       r = await this.rpc('call', params, { ...o, hardCapMs: budget });
       if (!r.ok && r.code === 'TIMEOUT') {
-        r.error = `工具 ${name} 执行超过 ${Math.round((Date.now() - t0) / 1000)} s 仍未返回。SolidWorks 可能在重建、加载插件或弹出了对话框；`
-          + `操作可能已经完成——请先用 list_features 核对，不要重复执行。`;
+        r.error = `L'outil ${name} tourne depuis ${Math.round((Date.now() - t0) / 1000)} s sans réponse. SolidWorks est peut-être en train de reconstruire, de charger des add-ins ou a affiché une boîte de dialogue ;`
+          + "l'opération est peut-être terminée — vérifiez avec list_features avant de réessayer. ";
       }
     }
     if (name === 'sw_status' && r.ok) this.lastStatus = r.data;
@@ -339,7 +342,7 @@ export class SWSidecar {
   isRunning(): boolean { return !!this.proc && this.ready; }
 
   stop(): void {
-    this.cleanup(new Error('主动停止'));
+    this.cleanup(new Error('Arrêt demandé'));
     this.proc?.kill();
     this.proc = null;
   }

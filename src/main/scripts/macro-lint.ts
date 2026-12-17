@@ -86,8 +86,8 @@ export function lintMacro(code: string): MacroLintResult {
       issues.push({
         severity: 'error',
         line: n,
-        message: 'On Error Resume Next 会让后续每一步失败都静默通过 —— 宏"执行成功"但什么也没做。'
-          + '删掉它；本工具会把真实异常和出错行号回报给你。',
+        message: "On Error Resume Next laisse chaque échec suivant passer silencieusement — la macro « réussit » sans rien faire."
+          + "Supprimez-le ; cet outil vous remontera la vraie exception et le numéro de ligne.",
       });
     }
 
@@ -112,8 +112,8 @@ export function lintMacro(code: string): MacroLintResult {
         issues.push({
           severity: 'error',
           line: n,
-          message: `${api} 的长度参数单位是【米】，这里出现了 ${bad.slice(0, 3).join(', ')} —— `
-            + `看起来是毫米值直接传进去了（意味着 ${bad[0]} 米）。请写成 ${bad[0]}/1000 或 ${bad[0]} * 0.001。`,
+          message: `Le paramètre de longueur de ${api} est en MÈTRES, mais on trouve ${bad.slice(0, 3).join(', ')} — `
+            + `on dirait des millimètres passés tels quels (soit ${bad[0]} mètres). Écrivez ${bad[0]}/1000 ou ${bad[0]} * 0.001.`,
         });
         break;
       }
@@ -125,8 +125,8 @@ export function lintMacro(code: string): MacroLintResult {
       issues.push({
         severity: 'warning',
         line: n,
-        message: `"${sel[1]}" 这类带 @ 的面/边名几乎不可能猜对，SelectByID2 会返回 False 而后续调用静默空转。`
-          + '改用 list_features / list_components 拿到真实名字，或改用现成工具（它们按语义选面选边）。',
+        message: `Un nom de face/arête avec @ comme « ${sel[1]} » est quasi impossible à deviner : SelectByID2 renverra False et les appels suivants échoueront en silence.`
+          + "Utilisez list_features / list_components pour les vrais noms, ou les outils existants (sélection sémantique des faces/arêtes).",
       });
     }
 
@@ -137,7 +137,7 @@ export function lintMacro(code: string): MacroLintResult {
       issues.push({
         severity: 'warning',
         line: n,
-        message: '特征创建的返回值没有接收，失败时无法察觉。写成 Set f = ... 并检查 If f Is Nothing。',
+        message: "Le retour de création de fonctionnalité n'est pas capté : un échec passe inaperçu. Écrivez Set f = ... et vérifiez If f Is Nothing.",
       });
     }
   });
@@ -147,8 +147,8 @@ export function lintMacro(code: string): MacroLintResult {
     issues.push({
       severity: 'warning',
       line: 0,
-      message: 'FeatureCut / FeatureExtrusion 的参数个数在不同 SolidWorks 版本间会变（同一方法 25/26/27 个参数都存在），'
-        + '写死一个个数在别的机器上会直接 400。这类操作优先用 extrude / cut_extrude 工具 —— 它们会自动搜索本机可用的参数个数。',
+      message: "Le nombre de paramètres de FeatureCut / FeatureExtrusion change selon la version de SolidWorks (25/26/27 selon les versions),"
+        + "un nombre fixe provoque une erreur400 ailleurs. Préférez les outils extrude / cut_extrude — ils cherchent automatiquement le bon nombre de paramètres.",
     });
   }
 
@@ -159,6 +159,6 @@ export function lintMacro(code: string): MacroLintResult {
 export function formatLintIssues(issues: MacroLintIssue[]): string {
   if (!issues.length) return '';
   const fmt = (x: MacroLintIssue) =>
-    `${x.severity === 'error' ? '✖' : '⚠'} ${x.line ? `第 ${x.line} 行` : '整体'}：${x.message}`;
+    `${x.severity === 'error' ? '✖' : '⚠'} ${x.line ? `Ligne ${x.line}` : 'Global'} : ${x.message}`;
   return issues.map(fmt).join('\n');
 }

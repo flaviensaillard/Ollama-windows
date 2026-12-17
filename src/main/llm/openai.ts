@@ -22,7 +22,8 @@ import { parseSSE } from './sse';
 import { buildOpenAITools } from './tools-schema';
 import {
   ThinkSplitter, reasoningParams, isReasoningParamError, splitThinking, dropsTemperature, detectDialect,
-  isOpenAIReasoningModel, isGpt6Family,
+  isOpenAIReasoningModel, isGpt6Family, isMessagesIllegalError, sanitizeMessagesForProvider,
+  HIST_EMPTY_CONTENT, TOOL_EMPTY_RESULT,
 } from './thinking';
 import type {
   ChatMessage,
@@ -53,6 +54,8 @@ interface PartialCall {
   name?: string;
   args: string;
   announced?: boolean;
+  /** Gemini3+ : thought_signature capturée du flux (extra_content.google). */
+  sig?: string;
 }
 
 export class OpenAIAdapter extends BaseLLMAdapter {
@@ -156,14 +159,14 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       const text = await res.text();
       if (!res.ok) {
         throw new LLMHttpError(res.status, text,
-          extractErrorMessage(text, `API 错误 (HTTP ${res.status})`));
+          extractErrorMessage(text, `Erreur API (HTTP ${res.status})`));
       }
 
       let data: OpenAIResponseBody;
       try {
         data = JSON.parse(text);
       } catch {
-        throw new LLMHttpError(res.status, text, '无法解析响应');
+        throw new LLMHttpError(res.status, text, 'Réponse illisible (JSON invalide)');
       }
 
       const choice = data.choices?.[0];
@@ -176,7 +179,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
 
       return this.finalize(answer, usage, finishReason);
     } catch (err) {
-      throw toLLMError(err, '请求失败');
+      throw toLLMError(err, 'Échec de la requête');
     } finally {
       cleanup();
     }
@@ -201,9 +204,9 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       if (!res.ok) {
         const text = await res.text();
         throw new LLMHttpError(res.status, text,
-          extractErrorMessage(text, `API 错误 (HTTP ${res.status})`));
+          extractErrorMessage(text, `Erreur API (HTTP ${res.status})`));
       }
-      if (!res.body) throw new Error('流式响应缺少 body');
+      if (!res.body) throw new Error('Corps de réponse en flux manquant');
 
       for await (const ev of parseSSE(res.body)) {
         reset();  // P102: any SSE traffic is life — a reasoning model streaming <think>
@@ -238,7 +241,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
         response: this.finalize(acc, usage, finishReason ?? 'stop'),
       };
     } catch (err) {
-      yield { type: 'error', requestId, error: toLLMError(err, '流式请求失败') };
+      yield { type: 'error', requestId, error: toLLMError(err, 'Échec de la requête en flux') };
     } finally {
       cleanup();
     }
@@ -262,11 +265,11 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       if (!res.ok) {
         const text = await res.text();
         throw new LLMHttpError(res.status, text,
-          extractErrorMessage(text, `测试失败 (HTTP ${res.status})`));
+          extractErrorMessage(text, `Échec du test (HTTP ${res.status})`));
       }
       return true;
     } catch (err) {
-      throw toLLMError(err, '测试连接失败');
+      throw toLLMError(err, 'Échec du test de connexion');
     } finally {
       cleanup();
     }
@@ -280,7 +283,14 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       messages: openAIMessages,
       ...this.sampling(),
       ...this.tokenCap(),
-      tools,
+      // Fix compatibilité Gemini : x_meta est une métadonnée INTERNE (catégorie /
+      // dangerosité / internal) lue par Millwright elle-même — elle ne doit jamais
+      // partir vers le provider. L'API stricte de Google renvoie 400 sur ce champ.
+      tools: tools.map((t) => {
+        if (!t || typeof t !== 'object') return t;
+        const { x_meta, ...rest } = t;
+        return rest;
+      }),
       tool_choice: 'auto',
       stream,
       ...(stream ? { stream_options: { include_usage: true } } : {}),
@@ -299,22 +309,27 @@ export class OpenAIAdapter extends BaseLLMAdapter {
 
     for (const m of messages) {
       if (m.role === 'tool') {
-        out.push({ role: 'tool', tool_call_id: m.toolCallId ?? '', content: m.content });
+        out.push({ role: 'tool', tool_call_id: m.toolCallId ?? '', content: (m.content || '').trim() ? m.content : TOOL_EMPTY_RESULT });
         continue;
       }
       if (m.role === 'system' && m.toolCalls && m.toolCalls[0]?.result != null) {
         const tc = m.toolCalls[0];
-        out.push({ role: 'tool', tool_call_id: tc.id ?? tc.name, content: tc.result });
+        out.push({ role: 'tool', tool_call_id: tc.id || tc.name, content: (tc.result || '').trim() ? tc.result : TOOL_EMPTY_RESULT });
         continue;
       }
       if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
         out.push({
           role: 'assistant',
-          content: m.content || null,
+          content: (m.content || '').trim() ? m.content : HIST_EMPTY_CONTENT,
           tool_calls: m.toolCalls.map((tc) => ({
-            id: tc.id ?? tc.name,
+            id: tc.id || tc.name,
             type: 'function',
             function: { name: tc.name, arguments: JSON.stringify(tc.parameters ?? {}) },
+            // Gemini3+ : réexpédier la thought_signature reçue (sinon 400 sur le
+            // tour suivant). Champ absent des autres providers → jamais ajouté.
+            ...(tc.thoughtSignature
+              ? { extra_content: { google: { thought_signature: tc.thoughtSignature } } }
+              : {}),
           })),
           ...this.reasoningHistory(m),
         });
@@ -323,7 +338,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       if (m.role === 'assistant') {
         out.push({
           role: 'assistant',
-          content: m.content || null,
+          content: (m.content || '').trim() ? m.content : HIST_EMPTY_CONTENT,
           ...this.reasoningHistory(m),
         });
         continue;
@@ -349,7 +364,11 @@ export class OpenAIAdapter extends BaseLLMAdapter {
     if (!reasoning) return {};
     const d = detectDialect(this.config.baseURL);
     if (d === 'deepseek') return { reasoning_content: reasoning };
-    if (d === 'minimax' || d === 'qwen' || d === 'zhipu') {
+    // zhipu (z.ai GLM) : NE RIEN renvoyer — leur API rejette l'historique porteur de
+    // raisonnement (400 code1214 « messages parameter is illegal » ; opencode #2892 :
+    // échecs « spécifiquement dans les blocs de thinking »). Preuve live : le replay
+    // inline (v7) a échoué. Le content réel (placeholder si vide) suffit.
+    if (d === 'minimax' || d === 'qwen') {
       // These providers accept <think> inline (MiniMax explicitly says to keep it);
       // Qwen/Zhipu tolerate it as well. Re-wrap so the model sees its own prior
       // scratchpad, not just the answer.
@@ -379,9 +398,17 @@ export class OpenAIAdapter extends BaseLLMAdapter {
 
     const extras = this.reasoningExtras();
     const res = await send(body);
-    if (res.status !== 400 || Object.keys(extras).length === 0) return res;
+    if (res.status !== 400) return res;
 
     const text = await res.clone().text();
+    // z.ai GLM (code1214) : payload messages refusé → assainir (vides → placeholder,
+    // raisonnement retiré, user synthétique si absent, arguments outil en chaîne) et
+    // retenter UNE fois. changed=false → on ne boucle pas.
+    if (isMessagesIllegalError(text)) {
+      const { messages, changed } = sanitizeMessagesForProvider(body.messages ?? []);
+      if (changed) return send({ ...body, messages });
+    }
+    if (Object.keys(extras).length === 0) return res;
     if (!isReasoningParamError(text)) return res;
 
     const stripped = { ...body };
@@ -402,7 +429,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       const text = await res.text();
       if (!res.ok) {
         throw new LLMHttpError(res.status, text,
-          extractErrorMessage(text, `API 错误 (HTTP ${res.status})`));
+          extractErrorMessage(text, `Erreur API (HTTP ${res.status})`));
       }
       const data = JSON.parse(text);
       const choice = data.choices?.[0];
@@ -412,7 +439,11 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       const toolCalls: ToolCall[] = rawCalls.map((c: any) => {
         let params: Record<string, any> = {};
         try { params = JSON.parse(c.function?.arguments || '{}'); } catch { params = {}; }
-        return { id: c.id, name: c.function?.name, parameters: params };
+        const sig = c.extra_content?.google?.thought_signature ?? c.thought_signature;
+        return {
+          id: c.id, name: c.function?.name, parameters: params,
+          thoughtSignature: typeof sig === 'string' && sig ? sig : undefined,
+        };
       });
 
       return {
@@ -425,7 +456,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
           : undefined,
       };
     } catch (err) {
-      throw toLLMError(err, '工具调用请求失败');
+      throw toLLMError(err, "Échec de la requête d'appel d'outil");
     } finally {
       cleanup();
     }
@@ -461,9 +492,9 @@ export class OpenAIAdapter extends BaseLLMAdapter {
       if (!res.ok) {
         const text = await res.text();
         throw new LLMHttpError(res.status, text,
-          extractErrorMessage(text, `API 错误 (HTTP ${res.status})`));
+          extractErrorMessage(text, `Erreur API (HTTP ${res.status})`));
       }
-      if (!res.body) throw new Error('流式响应缺少 body');
+      if (!res.body) throw new Error('Corps de réponse en flux manquant');
 
       for await (const ev of parseSSE(res.body)) {
         reset();  // P102: any SSE traffic is life — thinking deltas count
@@ -509,6 +540,10 @@ export class OpenAIAdapter extends BaseLLMAdapter {
           if (tc.id) cur.id = tc.id;
           if (tc.function?.name) cur.name = (cur.name ?? '') + tc.function.name;
           if (tc.function?.arguments) cur.args += tc.function.arguments;
+          // Gemini3+ : la thought_signature peut arriver dans un chunk séparé
+          // (après le nom/les arguments) — on la conserve telle quelle.
+          const sig = tc.extra_content?.google?.thought_signature ?? tc.thought_signature;
+          if (typeof sig === 'string' && sig) cur.sig = sig;
           partial.set(idx, cur);
           // Announce as soon as the name is known so the UI can show the pending call
           if (cur.name && !cur.announced) {
@@ -530,7 +565,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
         .map(([, c]) => {
           let params: Record<string, any> = {};
           try { params = JSON.parse(c.args || '{}'); } catch { params = {}; }
-          return { id: c.id, name: c.name!, parameters: params };
+          return { id: c.id, name: c.name!, parameters: params, thoughtSignature: c.sig };
         });
 
       yield {
@@ -544,7 +579,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
         },
       };
     } catch (err) {
-      throw toLLMError(err, '流式工具调用失败');
+      throw toLLMError(err, "Échec de l'appel d'outil en flux");
     } finally {
       cleanup();
     }

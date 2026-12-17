@@ -127,7 +127,7 @@ test('generators: export_pdf 路径正确嵌入 + 双引号转义', () => {
 test('generators: add_mate 未知类型不抛异常(只在脚本里提示)', () => {
   // 容错设计:生成器不挂,让运行时用户看到对话框
   const r = generateScript('add_mate', { type: 'hot-glue' });
-  assert.ok(r.code.includes('未知配合类型'));
+  assert.ok(r.code.includes('Type de liaison inconnu'));
 });
 
 test('generators: add_mate 已知类型正确映射', () => {

@@ -55,9 +55,11 @@ _SKIP = {
     "set_material", "set_custom_property", "add_equation", "add_drawing_note",
     "add_drawing_view", "add_section_view", "insert_bom",
     "insert_model_dimensions", "export_file", "export_stl",
+    "batch_export",                                   # batch: même famille qu'export_file
     "create_drawing_of", "rename_feature", "suppress_component",
     "unsuppress_component", "create_configuration",
     "select_entities",
+    "audit_drawing",                               # audit: COM non vérifiable sans plan réel
 }
 # P124: 从 _SKIP 搬出来验证的三组
 _ASM_INSERT = {"insert_component"}

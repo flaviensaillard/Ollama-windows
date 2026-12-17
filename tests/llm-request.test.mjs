@@ -132,7 +132,7 @@ test('anthropic: an unrelated 400 is not retried', async () => {
 test('anthropic: refusal stop_reason surfaces a notice instead of an empty reply', async () => {
   stubFetch([200, { content: [], stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'cyber' } }]);
   const r = await claude('claude-fable-5-1').chatWithTools(MSGS, undefined, TOOLS);
-  assert.match(r.content, /拒绝/);
+  assert.match(r.content, /refusé/);   // message FR courant (l'ancien /拒绝/ était périmé)
   assert.match(r.content, /cyber/);
 });
 

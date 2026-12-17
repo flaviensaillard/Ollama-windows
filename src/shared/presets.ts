@@ -70,8 +70,8 @@ export const PROVIDERS: ProviderPreset[] = [
     name: 'DeepSeek',
     urls: { openai: 'https://api.deepseek.com', anthropic: 'https://api.deepseek.com/anthropic' },
     models: [
-      { label: 'DeepSeek V4 Pro (强)', value: 'deepseek-v4-pro' },
-      { label: 'DeepSeek V4.1 Flash (快，支持图片)', value: 'deepseek-flash' },
+      { label: 'DeepSeek V4 Pro (puissant)', value: 'deepseek-v4-pro' },
+      { label: 'DeepSeek V4.1 Flash (rapide, images)', value: 'deepseek-flash' },
     ],
     suggestedModel: 'deepseek-v4-pro',
     supportsTools: true,
@@ -135,6 +135,25 @@ export const PROVIDERS: ProviderPreset[] = [
     supportsTools: true,
     contextWindow: 128_000,
     maxTokens: 32_768,
+  },
+  {
+    // Gemini free via AI Studio (déc2026) : sans carte, quota PAR PROJET non publié
+    // (mesures communautaires : Flash ≈20 req/jour, Flash-Lite ≈15/min +500/jour).
+    // OpenAI-compatible : chat + outils + VISION. Les prompts gratuits servent à
+    // améliorer les produits Google (termes du tier gratuit).
+    id: 'gemini',
+    name: 'Gemini (gratuit)',
+    urls: { openai: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+    models: [
+      { label: 'Gemini 3.5 Flash-Lite (500 req/jour, recommandé)', value: 'gemini-3.5-flash-lite' },
+      { label: 'Gemini 3.8 Flash (plus fort, ~20 req/jour)', value: 'gemini-3.8-flash' },
+      { label: 'Gemini 4 Hydrogen (vision)', value: 'gemini-4-hydrogen' },
+      { label: 'Gemma 4 31B (vision)', value: 'gemma-4-31b-it' },
+    ],
+    suggestedModel: 'gemini-3.5-flash-lite',
+    supportsTools: true,
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
   },
   {
     id: 'ollama',

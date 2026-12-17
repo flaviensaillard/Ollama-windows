@@ -56,7 +56,7 @@ export function drawRectangle(params: {
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.SketchManager.ActiveSketch Is Nothing Then
-    MsgBox "请先创建或进入草图", vbExclamation
+    MsgBox "Veuillez d'abord créer ou ouvrir une esquisse", vbExclamation
     Exit Sub
 End If
 
@@ -78,7 +78,7 @@ export function drawCircle(params: { x: number; y: number; radius: number }): st
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.SketchManager.ActiveSketch Is Nothing Then
-    MsgBox "请先创建或进入草图", vbExclamation
+    MsgBox "Veuillez d'abord créer ou ouvrir une esquisse", vbExclamation
     Exit Sub
 End If
 
@@ -102,7 +102,7 @@ export function drawLine(params: {
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.SketchManager.ActiveSketch Is Nothing Then
-    MsgBox "请先创建或进入草图", vbExclamation
+    MsgBox "Veuillez d'abord créer ou ouvrir une esquisse", vbExclamation
     Exit Sub
 End If
 

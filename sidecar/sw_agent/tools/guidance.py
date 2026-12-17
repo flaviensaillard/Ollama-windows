@@ -17,6 +17,9 @@ _HERE = Path(__file__).resolve()
 _SIDECAR = _HERE.parents[2]           # .../sidecar
 _FILE_SECTIONS = {
     "discipline": [_SIDECAR / "guidance" / "modeling-discipline.zh.md"],
+    # Bible du dessinateur industriel (ISO/EN vérifiées déc.2026) — chargée à la
+    # demande lors des audits de plan et des questions de cotation.
+    "normes": [_SIDECAR / "guidance" / "normes-dessin.md"],
     "pitfalls": [_SIDECAR.parent / "docs" / "COM-PITFALLS.md", _SIDECAR / "guidance" / "COM-PITFALLS.md"],
 }
 
@@ -46,7 +49,10 @@ def sections() -> list:
     "habits), macro (run_macro rules), drawing (engineering drawings), generators "
     "(standard machine parts: gears/shafts), assembly (assemblies and mates), "
     "discipline (agent modeling discipline: look-then-act, index selection, evidence), "
-    "pitfalls (SolidWorks COM pitfalls — read before run_shell / raw macros).",
+    "pitfalls (SolidWorks COM pitfalls — read before run_shell / raw macros), "
+    "normes (industrial drawing bible: ISO 128/129/2768/6410/21920/13444 — read "
+    "BEFORE auditing or interpreting a technical drawing; never cite a norm "
+    "outside it).",
     params={
         "section": {
             "type": "string",

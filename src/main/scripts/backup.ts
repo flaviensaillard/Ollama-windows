@@ -21,7 +21,7 @@ export interface BackupResult {
 
 export async function backupActiveDocument(bridge: SolidWorksBridge): Promise<BackupResult> {
   if (!bridge.isConnected()) {
-    return { success: false, error: 'SolidWorks 未连接' };
+    return { success: false, error: 'SolidWorks non connecté' };
   }
 
   const status = bridge.getStatus();
@@ -49,7 +49,7 @@ export async function backupActiveDocument(bridge: SolidWorksBridge): Promise<Ba
     if (!fs.existsSync(backupPath)) {
       return {
         success: false,
-        error: '备份 VBScript 未创建备份文件，可能是保存失败',
+        error: "Le script de sauvegarde n'a créé aucun fichier — enregistrement peut-être échoué",
       };
     }
 
@@ -58,7 +58,7 @@ export async function backupActiveDocument(bridge: SolidWorksBridge): Promise<Ba
       backupPath,
       note:
         status.activeDocumentType === 'assembly'
-          ? '注意：装配体备份仅包含顶层 .sldasm 文件，不含引用的零件文件'
+          ? 'Attention : la sauvegarde d\'assemblage ne contient que le .sldasm de premier niveau, pas les pièces référencées'
           : undefined,
     };
   } catch (err) {

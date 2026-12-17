@@ -62,7 +62,7 @@ function sessionPath(id: string): string {
 function stripImages(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((m) =>
     m.images?.length
-      ? { ...m, images: undefined, content: `${m.content}\n[已省略 ${m.images.length} 张截图]`.trim() }
+      ? { ...m, images: undefined, content: `${m.content}\n[${m.images.length} capture(s) d'écran omise(s)]`.trim() }
       : m,
   );
 }
@@ -109,7 +109,7 @@ export function getSession(id: string): ChatSession | null {
 
 export function saveSession(session: ChatSession): void {
   migrateOnce();
-  if (!session.title || session.title === '新对话') {
+  if (!session.title || session.title === '新对话' || session.title === 'Nouvelle conversation') {
     session.title = deriveTitle(session.messages);
   }
   session.updatedAt = Date.now();
@@ -140,7 +140,7 @@ export function createSession(initialMessages?: ChatMessage[]): ChatSession {
   const now = Date.now();
   return {
     id: `chat_${now}_${Math.random().toString(36).slice(2, 8)}`,
-    title: '新对话',
+    title: 'Nouvelle conversation',
     messages: initialMessages ?? [],
     createdAt: now,
     updatedAt: now,
@@ -149,7 +149,7 @@ export function createSession(initialMessages?: ChatMessage[]): ChatSession {
 
 function deriveTitle(messages: ChatMessage[]): string {
   const firstUser = messages.find((m) => m.role === 'user');
-  if (!firstUser) return '新对话';
+  if (!firstUser) return 'Nouvelle conversation';
   const text = firstUser.content.trim();
   if (text.length <= 30) return text;
   return text.slice(0, 30) + '…';

@@ -227,9 +227,11 @@ export function ToolsPanel({ t, disabled, onChange }: Props) {
                           </span>
                         )}
                       </span>
-                      <span style={{ display: 'block', fontSize: 11.5, color: t.textMuted, lineHeight: 1.55, marginTop: 3 }}>
-                        {tool.description}
-                      </span>
+                      {lc !== 'fr' && (
+                        <span style={{ display: 'block', fontSize: 11.5, color: t.textMuted, lineHeight: 1.55, marginTop: 3 }}>
+                          {tool.description}
+                        </span>
+                      )}
                       {tool.params.length > 0 && (
                         <span
                           style={{

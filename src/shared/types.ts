@@ -66,6 +66,11 @@ export interface ToolCall {
   /** P130: wall-clock duration of the sidecar call (set when the call resolves). The UI
    *  ToolCallCard and the session exporter both surface it. */
   durationMs?: number;
+  /** Gemini3+ (API OpenAI-compat de Google) : signature renvoyée dans
+   *  extra_content.google.thought_signature sur chaque functionCall. Elle DOIT être
+   *  réexpédie telle quelle au tour suivant, sinon 400 « missing thought_signature ».
+   *  Les autres providers ne renvoient jamais ce champ → jamais ajouté chez eux. */
+  thoughtSignature?: string;
 }
 
 export interface ChatMessage {

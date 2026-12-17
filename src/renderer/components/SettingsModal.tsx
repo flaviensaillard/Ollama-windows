@@ -499,9 +499,9 @@ export function SettingsModal({
               <option value="auto">{tr('settings.dialect.auto')}</option>
               <option value="effort">reasoning_effort (OpenAI / MiniMax / Kimi)</option>
               <option value="deepseek">thinking.type (DeepSeek)</option>
-              <option value="zhipu">thinking.type (GLM / 智谱)</option>
+              <option value="zhipu">thinking.type (GLM / Zhipu)</option>
               <option value="minimax">thinking.type (MiniMax M3)</option>
-              <option value="qwen">enable_thinking (Qwen / 百炼)</option>
+              <option value="qwen">enable_thinking (Qwen / Bailian)</option>
               <option value="none">{tr('settings.dialect.none')}</option>
             </select>
             <p style={{ color: t.textMuted, fontSize: 11, margin: '2px 0 16px 1px' }}>

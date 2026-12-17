@@ -35,6 +35,7 @@ from sw_agent.bridge import Context, SWError, hresult, is_dead_connection
 from sw_agent.com_executor import ComExecutor
 from sw_agent.tools import (  # noqa: F401  (import order = category display order)
     assembly,
+    audit,
     batch,
     diagnose,
     document,
@@ -188,7 +189,18 @@ def _call(ctx: Context, name: str, args: dict, op_id=None, expect_state=None):
                          f"document state moved on (expected {expect_state}, now {GUARD.state_version}) — "
                          "re-read (list_features / list_faces) before acting.")
     if registry.TOOLS.get(name) is None:
-        raise CodedError("UNKNOWN_TOOL", f"unknown tool: {name}")
+        # v21 : le fournisseur LLM émet parfois des noms CONCATÉNés
+        # (« read_guidanceaudit_drawing ») — on propose la décomposition
+        # pour que le modèle se corrige en1 tour au lieu de2-3.
+        hint = ""
+        known = registry.TOOLS.keys()
+        for t1 in sorted(known, key=len, reverse=True):
+            if name.startswith(t1) and len(name) > len(t1):
+                rest = name[len(t1):]
+                if rest in known:
+                    hint = f" — corrupted name; call them separately: {t1} then {rest}"
+                    break
+        raise CodedError("UNKNOWN_TOOL", f"unknown tool: {name}{hint}")
 
     def work():
         t0 = time.perf_counter()

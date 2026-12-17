@@ -71,14 +71,14 @@ const REGISTRY: Record<string, GeneratorFn> = {
 export function generateScript(toolName: string, params?: Record<string, any>): GenerateResult {
   const fn = REGISTRY[toolName];
   if (!fn) {
-    throw new Error(`未知工具: ${toolName}`);
+    throw new Error(`Outil inconnu : ${toolName}`);
   }
   try {
     const code = fn(params ?? {});
     return { code, language: 'vba', toolName };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`生成 ${toolName} 脚本失败: ${msg}`);
+    throw new Error(`Échec de génération du script ${toolName} : ${msg}`);
   }
 }
 

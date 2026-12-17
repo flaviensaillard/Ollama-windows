@@ -294,7 +294,7 @@ ${ATTACH_FN}`;
 // plain utf8 decode of the pipe is always correct. No //U, no temp file, no FSO.
 function runVBS(scriptCode: string): Promise<string> {
   if (process.platform !== 'win32') {
-    return Promise.reject(new Error('VBScript 仅支持 Windows'));
+    return Promise.reject(new Error('VBScript n\'est disponible que sous Windows'));
   }
   const scriptPath = writeVBSFile(scriptCode, 'sw_com');
   return new Promise<string>((resolve, reject) => {

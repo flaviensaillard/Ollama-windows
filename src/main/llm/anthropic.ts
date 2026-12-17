@@ -147,7 +147,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
         throw new LLMHttpError(
           res.status,
           text,
-          extractErrorMessage(text, `Anthropic API 错误 (HTTP ${res.status})`),
+          extractErrorMessage(text, `Erreur API Anthropic (HTTP ${res.status})`),
         );
       }
 
@@ -155,7 +155,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
       try {
         data = JSON.parse(text);
       } catch {
-        throw new LLMHttpError(res.status, text, '无法解析 Anthropic 响应');
+        throw new LLMHttpError(res.status, text, 'Réponse Anthropic illisible (JSON invalide)');
       }
 
       const content = data.content
@@ -167,7 +167,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
       const answer = withRefusal(splitThinking(content).answer, data.stop_reason, data.stop_details);
       return this.finalize(answer, data.usage, data.stop_reason);
     } catch (err) {
-      throw toLLMError(err, 'Anthropic 请求失败');
+      throw toLLMError(err, 'Échec de la requête Anthropic');
     } finally {
       cleanup();
     }
@@ -195,10 +195,10 @@ export class AnthropicAdapter extends BaseLLMAdapter {
         throw new LLMHttpError(
           res.status,
           text,
-          extractErrorMessage(text, `Anthropic API 错误 (HTTP ${res.status})`),
+          extractErrorMessage(text, `Erreur API Anthropic (HTTP ${res.status})`),
         );
       }
-      if (!res.body) throw new Error('Anthropic 流式响应缺少 body');
+      if (!res.body) throw new Error('Corps de réponse Anthropic en flux manquant');
 
       for await (const ev of parseSSE(res.body)) {
         reset();  // P102: any SSE traffic is life — thinking deltas count
@@ -234,7 +234,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
             break;
           }
           case 'error': {
-            const msg = payload.error?.message ?? 'Anthropic 流式错误';
+            const msg = payload.error?.message ?? 'Erreur de flux Anthropic';
             throw new Error(msg);
           }
           default:
@@ -253,7 +253,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
         response: this.finalize(acc, usage, stopReason),
       };
     } catch (err) {
-      yield { type: 'error', requestId, error: toLLMError(err, 'Anthropic 流式请求失败') };
+      yield { type: 'error', requestId, error: toLLMError(err, 'Échec de la requête en flux Anthropic') };
     } finally {
       cleanup();
     }
@@ -266,7 +266,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
     return tools.map((t) =>
       t?.function
         ? { name: t.function.name, description: t.function.description ?? '', input_schema: t.function.parameters ?? { type: 'object', properties: {} } }
-        : t,
+        : (({ x_meta, ...rest }: any) => rest)(t),
     );
   }
 
@@ -355,7 +355,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
       const text = await res.text();
       if (!res.ok) {
         throw new LLMHttpError(res.status, text,
-          extractErrorMessage(text, `Anthropic API 错误 (HTTP ${res.status})`));
+          extractErrorMessage(text, `Erreur API Anthropic (HTTP ${res.status})`));
       }
       const data = JSON.parse(text);
 
@@ -381,7 +381,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
           : undefined,
       };
     } catch (err) {
-      throw toLLMError(err, '工具调用请求失败');
+      throw toLLMError(err, "Échec de la requête d'appel d'outil");
     } finally {
       cleanup();
     }
@@ -416,9 +416,9 @@ export class AnthropicAdapter extends BaseLLMAdapter {
       if (!res.ok) {
         const text = await res.text();
         throw new LLMHttpError(res.status, text,
-          extractErrorMessage(text, `Anthropic API 错误 (HTTP ${res.status})`));
+          extractErrorMessage(text, `Erreur API Anthropic (HTTP ${res.status})`));
       }
-      if (!res.body) throw new Error('Anthropic 流式响应缺少 body');
+      if (!res.body) throw new Error('Corps de réponse Anthropic en flux manquant');
 
       for await (const ev of parseSSE(res.body)) {
         reset();  // P102: any SSE traffic is life — thinking deltas count
@@ -486,7 +486,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
             break;
 
           case 'error':
-            throw new Error(payload.error?.message ?? 'Anthropic 流式错误');
+            throw new Error(payload.error?.message ?? 'Erreur de flux Anthropic');
 
           default:
             break;
@@ -512,7 +512,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
         },
       };
     } catch (err) {
-      throw toLLMError(err, 'Anthropic 流式工具调用失败');
+      throw toLLMError(err, "Échec de l'appel d'outil en flux Anthropic");
     } finally {
       cleanup();
     }
@@ -536,12 +536,12 @@ export class AnthropicAdapter extends BaseLLMAdapter {
         throw new LLMHttpError(
           res.status,
           text,
-          extractErrorMessage(text, `测试失败 (HTTP ${res.status})`),
+          extractErrorMessage(text, `Échec du test (HTTP ${res.status})`),
         );
       }
       return true;
     } catch (err) {
-      throw toLLMError(err, '测试 Anthropic 连接失败');
+      throw toLLMError(err, 'Échec du test de connexion Anthropic');
     } finally {
       cleanup();
     }
@@ -595,6 +595,6 @@ export class AnthropicAdapter extends BaseLLMAdapter {
 function withRefusal(text: string, stopReason: string | null, details?: { category?: string | null } | null): string {
   if (stopReason !== 'refusal') return text;
   const cat = details?.category ? `（${details.category}）` : '';
-  const notice = `⚠️ 模型的安全策略拒绝了这次请求${cat}。可以换个说法重试，或在设置里换用其他模型。`;
+  const notice = `⚠️ La politique de sécurité du modèle a refusé cette requête${cat}. Reformulez pour réessayer, ou changez de modèle dans les Réglages.`;
   return text ? `${text}\n\n${notice}` : notice;
 }

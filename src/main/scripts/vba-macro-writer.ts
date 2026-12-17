@@ -168,22 +168,22 @@ ${entry}
 If Err.Number <> 0 Then
     Dim SWCP_ERRDESC
     SWCP_ERRDESC = Err.Description
-    If SWCP_ERRDESC = "" Then SWCP_ERRDESC = "未知错误 (代码 " & Err.Number & ")"
-    SWCP_Fail "脚本执行出错" & SWCP_Where() & ": " & SWCP_ERRDESC
+    If SWCP_ERRDESC = "" Then SWCP_ERRDESC = "Erreur inconnue (code " & Err.Number & ")"
+    SWCP_Fail "Échec d'exécution du script" & SWCP_Where() & " : " & SWCP_ERRDESC
 End If
 ' P133: a runtime error inside the entry Sub can reach here with Err already clear — the
 ' macro then "succeeded" while it had stopped at its first broken line. The completion
 ' flag set by the instrumented last line is the evidence that it ran to the end.
 If Not SWCP_DONE Then
-    SWCP_Fail "脚本没有执行到最后一行" & SWCP_Where() & "。这是 VBScript 运行时错误（常见原因：对象为空/未绑定、方法或属性不存在、参数个数不对）。"
+    SWCP_Fail "Le script n'a pas atteint la dernière ligne" & SWCP_Where() & ". Erreur d'exécution VBScript (causes fréquentes : objet nul/non lié, méthode ou propriété inexistante, mauvais nombre de paramètres)."
 End If
 On Error GoTo 0
-SWCP_WriteResult True, "脚本执行完成"
+SWCP_WriteResult True, "Script exécuté"
 WScript.Quit 0
 `
     : `
 ' ===== 顶层代码已执行完毕 =====
-SWCP_WriteResult True, "脚本执行完成"
+SWCP_WriteResult True, "Script exécuté"
 WScript.Quit 0
 `;
 
@@ -206,7 +206,7 @@ Function SWCP_ConnectSW()
     If Err.Number <> 0 Or Not IsObject(SWCP_APP) Then
         Err.Clear
         On Error GoTo 0
-        SWCP_Fail "无法连接到正在运行的 SolidWorks。请确认: 1) SolidWorks 已启动; 2) SolidWorks 与本应用以相同权限运行(同为管理员或同为普通用户); 3) 任务管理器中没有残留的 SLDWORKS.exe 后台进程。"
+        SWCP_Fail "Impossible de se connecter à SolidWorks en cours d'exécution. Vérifiez : 1) SolidWorks est démarré ; 2) SolidWorks et cette app tournent avec les mêmes droits (tous admin ou tous utilisateur) ; 3) aucun processus SLDWORKS.exe résiduel dans le Gestionnaire des tâches."
     End If
     ' 若连接到的实例不可见(可能是旧版本残留的后台实例),强制显示出来
     If Not SWCP_APP.Visible Then SWCP_APP.Visible = True
@@ -218,7 +218,7 @@ End Function
 ' P133: 出错位置(入口 Sub 内第几行 + 该行代码)
 Function SWCP_Where()
     If SWCP_LN > 0 Then
-        SWCP_Where = ",停在第 " & SWCP_LN & " 行: " & SWCP_AT
+        SWCP_Where = ", arrêté à la ligne " & SWCP_LN & " : " & SWCP_AT
     Else
         SWCP_Where = ""
     End If
@@ -327,13 +327,13 @@ export function checkVbsCompatibility(vbaCode: string): string[] {
   // On Error GoTo 会被转换器处理,先排除再查裸 GoTo
   const code = vbaCode.replace(/On\s+Error\s+GoTo\s+\w+/gi, '');
   const rules: Array<[RegExp, string]> = [
-    [/\bGoTo\s+\w+/i, 'GoTo 跳转(VBScript 不支持),请改用 If/Do 结构'],
-    [/^\s*Open\b[^\n]*\bFor\s+(?:Output|Input|Append|Binary|Random)\b/im, 'Open 文件 I/O(VBScript 不支持),请改用 Scripting.FileSystemObject'],
-    [/\bPrint\s*#/i, 'Print # 文件写入,请改用 FileSystemObject 的 WriteLine'],
-    [/\bFreeFile\b/i, 'FreeFile(VBScript 不支持),请改用 FileSystemObject'],
-    [/\bInputBox\s*\(/i, 'InputBox 交互对话框(脚本在后台执行,无法交互)'],
-    [/\b(?:MkDir|RmDir|ChDir|ChDrive)\b/i, 'VBA 文件系统语句(VBScript 不支持),请改用 FileSystemObject'],
-    [/\bDir\s*\(/i, 'Dir() 函数(VBScript 不支持),请改用 FileSystemObject 的 FolderExists/FileExists'],
+    [/\bGoTo\s+\w+/i, 'Saut GoTo (non supporté en VBScript) — utilisez If/Do'],
+    [/^\s*Open\b[^\n]*\bFor\s+(?:Output|Input|Append|Binary|Random)\b/im, 'Fichier Open I/O (non supporté en VBScript) — utilisez Scripting.FileSystemObject'],
+    [/\bPrint\s*#/i, 'Écriture fichier Print # — utilisez WriteLine de FileSystemObject'],
+    [/\bFreeFile\b/i, 'FreeFile (non supporté en VBScript) — utilisez FileSystemObject'],
+    [/\bInputBox\s*\(/i, 'Dialogue InputBox (le script tourne en arrière-plan, interaction impossible)'],
+    [/\b(?:MkDir|RmDir|ChDir|ChDrive)\b/i, 'Instruction système fichiers VBA (non supportée en VBScript) — utilisez FileSystemObject'],
+    [/\bDir\s*\(/i, 'Fonction Dir() (non supportée en VBScript) — utilisez FolderExists/FileExists de FileSystemObject'],
   ];
   const issues: string[] = [];
   for (const [re, msg] of rules) {
@@ -370,17 +370,17 @@ try:
     sw = win32com.client.GetObject(Class="SldWorks.Application")
     model = sw.ActiveDoc
     if model is None:
-        raise RuntimeError("SolidWorks 中没有打开的文档")
+        raise RuntimeError("Aucun document ouvert dans SolidWorks")
 
     # --- 以下为用户操作 ---
     # (由 AI 或生成器填充具体逻辑)
 
     if result_path:
         with open(result_path, 'w', encoding='utf-8') as f:
-            json.dump({"success": True, "message": "脚本执行完成"}, f, ensure_ascii=False)
+            json.dump({"success": True, "message": "Script exécuté"}, f, ensure_ascii=False)
 
 except Exception as e:
-    print(f"错误: {e}", file=sys.stderr)
+    print(f"Erreur : {e}", file=sys.stderr)
     if result_path:
         with open(result_path, 'w', encoding='utf-8') as f:
             json.dump({"success": False, "message": str(e)}, f, ensure_ascii=False)

@@ -116,7 +116,7 @@ export class ScriptEngine {
     if (!validation.safe) {
       return {
         success: false, output: '',
-        error: `安全校验未通过: ${validation.issues.join('; ')}`,
+        error: `Contrôle de sécurité échoué : ${validation.issues.join('; ')}`,
         duration: 0,
       };
     }
@@ -126,7 +126,7 @@ export class ScriptEngine {
       if (compat.length > 0) {
         return {
           success: false, output: '',
-          error: `脚本包含无法在后台执行的 VBA 语法: ${compat.join('; ')}`,
+          error: `Le script contient de la syntaxe VBA incompatible avec l'exécution arrière-plan : ${compat.join('; ')}`,
           duration: 0,
         };
       }
@@ -171,9 +171,9 @@ export class ScriptEngine {
         success: false,
         output: out.stdout,
         error:
-          `脚本执行超时(${VBS_TIMEOUT_MS / 1000}秒)，已强制终止脚本进程。` +
-          `可能原因: SolidWorks 正在重建/忙碌、弹出了等待确认的对话框、或操作过于复杂。` +
-          `请检查 SolidWorks 当前状态后再重试（注意：超时前脚本可能已部分执行）。`,
+          `Délai dépassé pour le script (${VBS_TIMEOUT_MS / 1000} s) — processus forcé à l'arrêt.` +
+          `Causes possibles : SolidWorks reconstruit/est occupé, une boîte de dialogue attend une confirmation, ou l'opération est trop complexe.` +
+          `Vérifiez l'état de SolidWorks puis réessayez (le script a pu s'exécuter partiellement avant le délai).`,
         duration: Date.now() - startedAt,
         data: resultData ?? undefined,
       };
@@ -192,8 +192,8 @@ export class ScriptEngine {
         success: false,
         output: out.stdout,
         error: detail
-          ? `脚本执行失败(退出码 ${out.exitCode}):\n${detail}`
-          : `脚本退出码 ${out.exitCode}，且未产生任何错误输出。`,
+          ? `Échec d'exécution du script (code de sortie ${out.exitCode}) :\n${detail}`
+          : `Code de sortie ${out.exitCode} du script, sans aucune sortie d'erreur.`,
         duration: Date.now() - startedAt,
         data: resultData ?? undefined,
       };
@@ -213,9 +213,9 @@ export class ScriptEngine {
       success: false,
       output: out.stdout,
       error:
-        '脚本未返回执行结果(可能提前退出或被终止)。' +
+        "Le script n'a pas renvoyé de résultat (arrêt prématuré ou terminé)." +
         (out.stderr ? ` stderr: ${out.stderr}` : '') +
-        (out.stdout ? ` 输出: ${out.stdout}` : ''),
+        (out.stdout ? ` Sortie : ${out.stdout}` : ''),
       duration: Date.now() - startedAt,
     };
   }
@@ -238,19 +238,19 @@ export class ScriptEngine {
     safeUnlink(resultPath);
 
     if (out.spawnError) {
-      return { success: false, output: '', error: `Python 启动失败: ${out.spawnError}`, duration: Date.now() - startedAt };
+      return { success: false, output: '', error: `Échec du démarrage de Python : ${out.spawnError}`, duration: Date.now() - startedAt };
     }
     if (out.timedOut) {
       return {
         success: false, output: out.stdout,
-        error: `Python 脚本执行超时(${PYTHON_TIMEOUT_MS / 1000}秒)，进程树已终止。`,
+        error: `Délai dépassé pour le script Python (${PYTHON_TIMEOUT_MS / 1000} s) — arbre de processus terminé.`,
         duration: Date.now() - startedAt, data: resultData ?? undefined,
       };
     }
     if (out.exitCode !== 0) {
       return {
         success: false, output: out.stdout,
-        error: resultData?.message || out.stderr || `退出码 ${out.exitCode}`,
+        error: resultData?.message || out.stderr || `Code de sortie ${out.exitCode}`,
         duration: Date.now() - startedAt, data: resultData ?? undefined,
       };
     }

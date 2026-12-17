@@ -154,7 +154,7 @@ export function ChatMessage({
               <img
                 key={idx}
                 src={src}
-                alt={`附件 ${idx + 1}`}
+                alt={`Pièce jointe ${idx + 1}`}
                 style={{
                   maxWidth: 220, maxHeight: 160, borderRadius: 8,
                   border: `1px solid ${t.cardBorder}`, objectFit: 'contain',
@@ -180,7 +180,7 @@ function CopyButton({
   return (
     <button
       onClick={onCopy}
-      title={copied ? '已复制' : '复制这条消息'}
+      title={copied ? 'Copié' : 'Copier ce message'}
       style={{
         marginTop: 9, width: 24, height: 24, flexShrink: 0,
         borderRadius: 6, border: 'none', cursor: 'pointer', padding: 0,

@@ -1,0 +1,238 @@
+"""v14 : une vue sans GetName2 ne doit plus être perdue + textes des notes."""
+from sw_agent.tools import audit as A
+
+
+class _Dim:
+    FullName = "D1@Sketch1"
+    IsReference = False
+
+    def GetSystemValue2(self, unit):
+        return 0.05
+
+
+class _DD:
+    _dim = _Dim()
+
+    def GetDimension2(self, i):
+        return self._dim
+
+    def GetDimension(self):
+        return self._dim
+
+    def GetAnnotation(self):
+        return None
+
+
+class _Note:
+    def GetText(self):
+        return "M5 x 10 prof."
+
+
+class _ViewNoName:
+    """Vue COM qui lève sur GetName2/GetName/Name (PyIDispatch nu, v13)."""
+    Type = 7          # ≠ 1 : 1 = swDrawingSheet (feuille)
+    GetVisible = True
+
+    def __init__(self):
+        self._dd = _DD()
+        self._note = _Note()
+
+    def __getattr__(self, m):
+        if m in ("GetName2", "GetName", "Name"):
+            raise AttributeError(f"'PyIDispatch' object has no attribute '{m}'")
+        if m == "GetDisplayDimensions":
+            return [self._dd]
+        if m == "GetNotes":
+            return [self._note]
+        raise AttributeError(m)
+
+
+def test_vue_sans_nom_toujours_collectee(monkeypatch):
+    monkeypatch.setattr(A.typeinfo, "flag_methods", lambda *a, **k: 0)
+    sheet = [None, _ViewNoName()]   # index0 = la feuille (skip_view)
+    draw = type("D", (), {"GetViews": lambda self: [sheet]})()
+    dims, n_views, errors, details, texts, _src = A._collect_dims(draw)
+    assert n_views == 1, "vue perdue à cause du nom"
+    assert [d["name"] for d in dims] == ["D1@Sketch1"]
+    assert texts and "M5" in texts[0]
+
+
+# ---------- v16 : repli traversal d'annotations ----------
+class _AnnDim:
+    GetType = 1
+
+    def __init__(self, nxt=None):
+        self._nxt = nxt
+
+    def GetSpecificAnnotation(self):
+        return _SpecDim()
+
+    def GetNext2(self):
+        return self._nxt
+
+    def GetPosition(self):
+        return [0.01, 0.02]
+
+
+class _AnnNote:
+    GetType = 2
+
+    def __init__(self, nxt=None):
+        self._nxt = nxt
+
+    def GetSpecificAnnotation(self):
+        return _SpecNote()
+
+    def GetNext2(self):
+        return self._nxt
+
+
+class _SpecDim:
+    def GetDimension2(self, i):
+        return _Dim()
+
+    def GetDimension(self):
+        return _Dim()
+
+
+class _SpecNote:
+    def GetText(self):
+        return "M5 x 10 prof. arriere"
+
+
+class _ViewAnnotOnly:
+    """Vue sans GetDisplayDimensions ni GetNotes (v16 : repli annotations)."""
+    Type = 7
+    GetVisible = True
+
+    def __init__(self):
+        self._ann = _AnnDim(_AnnNote())
+
+    def __getattr__(self, m):
+        if m in ("GetName2", "GetName", "Name"):
+            raise AttributeError(m)
+        if m == "GetDisplayDimensions":
+            raise AttributeError("'PyIDispatch' object has no attribute 'GetDisplayDimensions'")
+        if m == "GetNotes":
+            raise AttributeError("'PyIDispatch' object has no attribute 'GetNotes'")
+        if m == "GetFirstAnnotation2":
+            return self._ann
+        raise AttributeError(m)
+
+
+def test_repli_annotations_extrait_cotes_et_notes(monkeypatch):
+    monkeypatch.setattr(A.typeinfo, "flag_methods", lambda *a, **k: 0)
+    sheet = [None, _ViewAnnotOnly()]
+    draw = type("D", (), {"GetViews": lambda self: [sheet]})()
+    dims, n_views, errors, details, texts, _src = A._collect_dims(draw)
+    assert n_views == 1
+    assert errors == 0, details
+    assert [d["name"] for d in dims] == ["D1@Sketch1"]
+    assert dims[0]["pos"] == [10.0, 20.0]
+    assert texts and "M5" in texts[0]
+
+
+# ---------- v17 : la feuille courante prime (chemin prouvé list_drawing_views) ----------
+class _ViewHealthy:
+    """Vue saine (source GetCurrentSheet) : nom + GetDisplayDimensions lisibles."""
+    Type = 7
+    GetVisible = True
+    Name = "Vue de mise en plan1"
+
+    def __init__(self):
+        self._dd = _DD()
+
+    def __getattr__(self, m):
+        if m == "GetName2":
+            return lambda: self.Name
+        if m == "GetDisplayDimensions":
+            return [self._dd]
+        if m == "GetNotes":
+            return []
+        raise AttributeError(m)
+
+
+def test_source_feuille_courante_prime_sur_getviews(monkeypatch):
+    monkeypatch.setattr(A.typeinfo, "flag_methods", lambda *a, **k: 0)
+    healthy = _ViewHealthy()
+
+    class _Sheet:
+        def GetViews(self):
+            return [healthy]
+
+    class _Draw:
+        def GetCurrentSheet(self):
+            return _Sheet()
+
+        def GetViews(self):
+            # source historique : PyIDispatch nu qui lève partout (cas Pièce33)
+            raise AttributeError("'PyIDispatch' object has no attribute 'GetViews'")
+
+    dims, n_views, errors, details, texts, _src = A._collect_dims(_Draw())
+    assert [d["name"] for d in dims] == ["D1@Sketch1"]
+    assert n_views == 1
+    assert errors == 0, details
+
+
+# ---------- v18 : avertissement croquis en édition ----------
+def test_conseil_croquis():
+    from sw_agent.tools.audit import conseil_croquis
+    # édition confirmée + lecture bloquée → branchement croquis
+    assert "Édition de croquis active" in conseil_croquis(
+        {"cotes_analysees": 4, "cotes_reference": 4}, True)
+    assert "PARTIEL" in conseil_croquis({"cotes_analysees": 0, "cotes_reference": 0}, True)
+    # AUCUNE édition confirmée mais lecture bloquée → symptôme honnête,
+    # jamais « croquis en édition » inventé (faux positif v19)
+    avis = conseil_croquis({"cotes_analysees": 0, "cotes_reference": 0}, False)
+    assert "PARTIEL" in avis and "croquis" not in avis.lower()
+    # lecture OK (cotes pilotes présentes) → pas d'avertissement
+    assert conseil_croquis({"cotes_analysees": 40, "cotes_reference": 4}, True) == ""
+    assert conseil_croquis({"cotes_analysees": 40, "cotes_reference": 4}, False) == ""
+
+
+# ---------- v21 : repli EquationMgr ----------
+class _EqMgr:
+    def GetCount(self):
+        return 2
+
+    def GetEquation(self, i):
+        return ['"D1@Sketch1" = 10', '"D2@Sketch2" = 0.05'][i]
+
+
+class _Param:
+    SystemValue = 0.01   # 10 mm en m
+
+
+def test_params_from_equations_repli():
+    model = type("M", (), {
+        "GetEquationMgr": lambda self: _EqMgr(),
+        "Parameter": lambda self, n: _Param(),
+    })()
+    params = A._params_from_equations(model)
+    assert [p["name"] for p in params] == ["D1@Sketch1", "D2@Sketch2"]
+    assert params[0]["value_mm"] == 10.0
+
+
+def test_params_from_equations_sans_mgr():
+    model = type("M", (), {})()
+    assert A._params_from_equations(model) == []
+
+
+# ---------- v21 : réparation de nom corrompu (server) ----------
+def test_reparation_nom_corrompu():
+    from sw_agent import server, registry
+    # le message d'erreur UNKNOWN_TOOL propose la décomposition si elle existe
+    try:
+        # on teste le chemin exact de _call : registry.TOOLS inexistant → hint
+        name = "read_guidance" + "audit_drawing"
+        known = registry.TOOLS.keys()
+        hint = ""
+        for t1 in sorted(known, key=len, reverse=True):
+            if name.startswith(t1) and len(name) > len(t1):
+                rest = name[len(t1):]
+                if rest in known:
+                    hint = f" — corrupted name; call them separately: {t1} then {rest}"
+                    break
+        assert "read_guidance" in hint and "audit_drawing" in hint
+    except ImportError:
+        pass

@@ -16,9 +16,9 @@ export interface AnalyzeImageInput {
 
 const CAPTION_SYSTEM: Record<LocaleName, string> = {
   zh:
-    '你是 SolidWorks 三维视图分析助手。仔细观察给定的零件/装配体截图，' +
-    '针对用户的问题给出准确、具体、结构化的回答：几何形状与主要特征、比例与对称性、' +
-    '当前方位、可见的异常或缺陷。只描述你在图中确实看到的，无法判断的点要明确说“看不清/无法确定”，不要臆测。',
+    'Tu es un assistant d\'analyse de vues 3D SolidWorks. Observe attentivement la capture pièce/assemblage donnée,' +
+    'et réponds à la question de l\'utilisateur de façon précise, concrète et structurée : forme géométrique et caractéristiques principales, proportions et symétrie,' +
+    'orientation actuelle, anomalies ou défauts visibles. Ne décris que ce que tu vois réellement ; dis clairement « illisible / incertain » pour ce qui ne peut pas être déterminé, sans inventer.',
   en:
     'You are a SolidWorks 3D-view analysis assistant. Examine the given part/assembly screenshot carefully and ' +
     'answer the question accurately, concretely, and in a structured way: geometry and main features, proportions ' +
@@ -63,7 +63,7 @@ export async function analyzeImage(input: AnalyzeImageInput): Promise<string> {
   const onAbort = () => controller.abort(signal?.reason);
   if (signal?.aborted) controller.abort(signal.reason);
   else signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error('视觉模型响应超时')), config.timeoutMs ?? 120_000);
+  const timer = setTimeout(() => controller.abort(new Error('Délai dépassé pour la réponse du modèle visuel')), config.timeoutMs ?? 120_000);
   let res: Response;
   let text: string;
   try {
@@ -78,19 +78,19 @@ export async function analyzeImage(input: AnalyzeImageInput): Promise<string> {
     }, undefined, { connectMs: 0 });
     text = await res.text();
   } catch (err) {
-    throw toLLMError(err, '视觉模型网络请求失败');
+    throw toLLMError(err, 'Échec de la requête réseau du modèle visuel');
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
   }
   if (!res.ok) {
-    throw toLLMError(new Error(text), `视觉模型请求失败 (HTTP ${res.status})`);
+    throw toLLMError(new Error(text), `Échec de la requête du modèle visuel (HTTP ${res.status})`);
   }
   try {
     const data = JSON.parse(text);
-    return data.choices?.[0]?.message?.content ?? '（视觉模型无文本返回）';
+    return data.choices?.[0]?.message?.content ?? '（Le modèle visuel n\'a renvoyé aucun texte）';
   } catch {
-    return '（视觉模型返回无法解析）';
+    return '（Réponse du modèle visuel illisible）';
   }
 }
 

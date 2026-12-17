@@ -29,9 +29,9 @@ ${ensureParentDir('swcpFso', 'targetPath')}
 ok = swModel.Extension.SaveAs(targetPath, 0, 1, Nothing, errors, warnings)
 
 If ok Then
-    MsgBox "${description}导出成功: " & targetPath, vbInformation
+    MsgBox "${description}Export réussi : " & targetPath, vbInformation
 Else
-    MsgBox "${description}导出失败。错误码: " & errors & ", 警告: " & warnings, vbExclamation
+    MsgBox "${description}Export échoué. Code d’erreur : " & errors & ", avertissement : " & warnings, vbExclamation
 End If`;
 }
 
@@ -63,9 +63,9 @@ Set swcpFso = CreateObject("Scripting.FileSystemObject")
 ${ensureParentDir('swcpFso', 'targetPath')}
 
 If swModel.Extension.SaveAs(targetPath, 0, 1, Nothing, errors, warnings) Then
-    MsgBox "STL 导出成功: " & targetPath, vbInformation
+    MsgBox "Export STL réussi : " & targetPath, vbInformation
 Else
-    MsgBox "STL 导出失败。错误码: " & errors, vbExclamation
+    MsgBox "Export STL échoué. Code d’erreur : " & errors, vbExclamation
 End If`;
   return wrapMain(body);
 }

@@ -19,7 +19,7 @@ Dim swModel As ModelDoc2
 Set swModel = swApp.NewDocument(templatePath, 0, 0, 0)
 
 If swModel Is Nothing Then
-    MsgBox "创建零件失败。请检查默认模板是否配置。", vbExclamation
+    MsgBox "Échec de la création de la pièce. Vérifiez le modèle par défaut.", vbExclamation
 End If`;
   return wrapMain(body);
 }
@@ -37,7 +37,7 @@ Dim swModel As ModelDoc2
 Set swModel = swApp.NewDocument(templatePath, 0, 0, 0)
 
 If swModel Is Nothing Then
-    MsgBox "创建装配体失败。请检查默认模板是否配置。", vbExclamation
+    MsgBox "Échec de la création de l'assemblage. Vérifiez le modèle par défaut.", vbExclamation
 End If`;
   return wrapMain(body);
 }
@@ -61,7 +61,7 @@ Dim swModel As ModelDoc2
 Set swModel = swApp.NewDocument(templatePath, 0, 0, 0)
 
 If swModel Is Nothing Then
-    MsgBox "创建工程图失败。请检查模板路径。", vbExclamation
+    MsgBox "Échec de la création du plan. Vérifiez le chemin du modèle.", vbExclamation
 End If`;
   return wrapMain(body);
 }

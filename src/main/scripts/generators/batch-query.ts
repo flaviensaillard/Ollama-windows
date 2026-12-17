@@ -1,6 +1,6 @@
 // src/main/scripts/generators/batch-query.ts
 //
-// 批量重命名 / 干涉检查 / 质量属性 / BOM 导出。
+// 批量重命名 / 干涉检查 / Propriétés de masse / BOM 导出。
 
 import { PRELUDE_ACTIVE_DOC, wrapMain, vbaString, ensureParentDir } from './vba-helpers';
 
@@ -20,7 +20,7 @@ export function batchRename(params: {
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.GetType <> 2 Then
-    MsgBox "请在装配体中运行", vbExclamation
+    MsgBox "Exécutez cette commande dans un assemblage", vbExclamation
     Exit Sub
 End If
 
@@ -49,7 +49,7 @@ For i = 0 To UBound(vComps)
     End If
 Next i
 
-MsgBox "已重命名 " & renamedCount & " 个零部件", vbInformation`;
+MsgBox "Renommé " & renamedCount & " composant(s)", vbInformation`;
   return wrapMain(body);
 }
 
@@ -60,7 +60,7 @@ export function checkInterference(): string {
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.GetType <> 2 Then
-    MsgBox "请在装配体中运行", vbExclamation
+    MsgBox "Exécutez cette commande dans un assemblage", vbExclamation
     Exit Sub
 End If
 
@@ -78,12 +78,12 @@ Dim vInterferences As Variant
 vInterferences = swInterMgr.GetInterferences
 
 If IsEmpty(vInterferences) Then
-    MsgBox "未发现干涉", vbInformation
+    MsgBox "Aucune interférence détectée", vbInformation
     Exit Sub
 End If
 
 Dim msg As String
-msg = "发现 " & (UBound(vInterferences) + 1) & " 处干涉:" & vbCrLf & vbCrLf
+msg = "Détecté " & (UBound(vInterferences) + 1) & " interférence(s) :" & vbCrLf & vbCrLf
 Dim i As Long
 For i = 0 To UBound(vInterferences)
     Dim inter As Interference
@@ -98,19 +98,19 @@ For i = 0 To UBound(vInterferences)
             If j < UBound(comps) Then msg = msg & " ↔ "
         Next j
     End If
-    msg = msg & "  体积=" & FormatNumber(inter.Volume * 1000000000, 2) & " mm³" & vbCrLf
+    msg = msg & "  Volume=" & FormatNumber(inter.Volume * 1000000000, 2) & " mm³" & vbCrLf
     If i >= 19 Then
         msg = msg & "..." & vbCrLf
         Exit For
     End If
 Next i
 
-MsgBox msg, vbInformation, "干涉检查结果"`;
+MsgBox msg, vbInformation, "Résultat du contrôle d'interférences"`;
   return wrapMain(body);
 }
 
 /**
- * 质量属性查询 —— 质量、体积、重心。
+ * Propriétés de masse查询 —— 质量、体积、重心。
  */
 export function massProperties(): string {
   const body = `${PRELUDE_ACTIVE_DOC}
@@ -127,13 +127,13 @@ Dim cog As Variant
 cog = swMass.CenterOfMass  ' [x, y, z] in meters
 
 Dim msg As String
-msg = "质量: " & FormatNumber(m, 4) & " kg" & vbCrLf & _
-      "体积: " & FormatNumber(v * 1000000000, 2) & " mm³" & vbCrLf & _
-      "重心: (" & FormatNumber(cog(0) * 1000, 2) & ", " & _
+msg = "Masse : " & FormatNumber(m, 4) & " kg" & vbCrLf & _
+      "Volume : " & FormatNumber(v * 1000000000, 2) & " mm³" & vbCrLf & _
+      "Barycentre : (" & FormatNumber(cog(0) * 1000, 2) & ", " & _
                  FormatNumber(cog(1) * 1000, 2) & ", " & _
                  FormatNumber(cog(2) * 1000, 2) & ") mm"
 
-MsgBox msg, vbInformation, "质量属性"`;
+MsgBox msg, vbInformation, "Propriétés de masse"`;
   return wrapMain(body);
 }
 
@@ -154,7 +154,7 @@ export function bomExport(params: {
   const body = `${PRELUDE_ACTIVE_DOC}
 
 If swModel.GetType <> 2 Then
-    MsgBox "请在装配体中运行", vbExclamation
+    MsgBox "Exécutez cette commande dans un assemblage", vbExclamation
     Exit Sub
 End If
 
@@ -198,7 +198,7 @@ ${ensureParentDir('swcpFso', 'outPath')}
 
 Dim csvFile As Object
 Set csvFile = swcpFso.CreateTextFile(outPath, True)
-csvFile.WriteLine "文件名,数量"
+csvFile.WriteLine "Fichier,Quantité"
 Dim keys As Variant
 keys = dict.Keys
 For i = 0 To UBound(keys)
@@ -206,6 +206,6 @@ For i = 0 To UBound(keys)
 Next i
 csvFile.Close
 
-MsgBox "BOM 导出完成: " & outPath & vbCrLf & "共 " & dict.Count & " 种零件", vbInformation`;
+MsgBox "Export BOM terminé : " & outPath & vbCrLf & "dont " & dict.Count & " type(s) de pièces", vbInformation`;
   return wrapMain(body);
 }

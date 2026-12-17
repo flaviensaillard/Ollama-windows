@@ -65,3 +65,95 @@ test('looksLikeQuestion: parameter requests without a question mark end the turn
   ];
   for (const a of asks) assert.equal(looksLikeQuestion(a), true, a);
 });
+
+// ---- v10 : retries de congestion z.ai (overload / rate limit) ----
+// Importent agent/retry.js (module pur, sans electron) — le graphe
+// agent-loop-sidecar charge electron et échoue sans binaire dans le sandbox.
+
+test('withRetry: overload transitoire puis succès (5 tentatives max)', async () => {
+  const { withRetry } = await import('../dist/main/main/agent/retry.js');
+  let calls = 0;
+  const fn = async () => {
+    calls++;
+    if (calls < 3) {
+      const e = new Error('The service may be temporarily overloaded, please try again later');
+      e.code = 'LLM_HTTP';
+      throw e;
+    }
+    return 'ok';
+  };
+  const notes = [];
+  const opts = { onEvent: (ev) => { if (ev.type === 'text') notes.push(ev.text); } };
+  const r = await withRetry(fn, opts, 4, () => 0);
+  assert.equal(r, 'ok');
+  assert.equal(calls, 3);
+  assert.equal(notes.length, 2);
+  assert.match(notes[0], /tentative 1\/4/);
+  assert.match(notes[1], /tentative 2\/4/);
+});
+
+test('withRetry: épuisé → erreur propagée après5 tentatives', async () => {
+  const { withRetry } = await import('../dist/main/main/agent/retry.js');
+  let calls = 0;
+  const fn = async () => {
+    calls++;
+    const e = new Error('Error429: rate limit exceeded');
+    e.code = 'LLM_HTTP';
+    throw e;
+  };
+  const opts = { onEvent: () => {} };
+  await assert.rejects(() => withRetry(fn, opts, 4, () => 0), /rate limit/);
+  assert.equal(calls, 5);
+});
+
+test('withRetry: erreur non transitoire → échec immédiat (1 appel)', async () => {
+  const { withRetry } = await import('../dist/main/main/agent/retry.js');
+  let calls = 0;
+  const fn = async () => {
+    calls++;
+    const e = new Error('invalid api key provided');
+    e.code = 'LLM_AUTH';
+    throw e;
+  };
+  const notes = [];
+  const opts = { onEvent: (ev) => { if (ev.type === 'text') notes.push(ev.text); } };
+  await assert.rejects(() => withRetry(fn, opts, 4, () => 0));
+  assert.equal(calls, 1);
+  assert.equal(notes.length, 0);
+});
+
+test('suggestedWaitMs: lit « try again in Xs » et plafonne à45 s', async () => {
+  const { suggestedWaitMs } = await import('../dist/main/main/agent/retry.js');
+  assert.equal(suggestedWaitMs('Please try again in20.662499999s. Need more tokens?'),20662);
+  assert.equal(suggestedWaitMs('no hint here'),0);
+  assert.equal(suggestedWaitMs('try again in3600s'),45000);
+  assert.equal(suggestedWaitMs('try again in0.5s'),500);
+});
+
+// v15: finish_reason=length → relance automatique (l'utilisateur ne tape plus « Continue »).
+test('auto-continue: troncature length relance sans action utilisateur', async () => {
+  const { runSidecarAgent } = await import('../dist/main/main/agent/agent-loop-sidecar.js');
+  const replies = [
+    { content: 'Rapport coupé en plein milieu de phra', finishReason: 'length' },
+    { content: 'Rapport complet final.', finishReason: 'stop' },
+  ];
+  const seen = [];
+  const adapter = {
+    async chatWithTools(history) {
+      seen.push(history.map((m) => `${m.role}:${m.content ?? ''}`));
+      return replies.shift();
+    },
+  };
+  const sidecar = { async start() {}, async listTools() { return []; } };
+  const out = await runSidecarAgent(
+    adapter,
+    [{ role: 'user', content: 'audite le plan' }],
+    sidecar,
+    { maxRounds: 5 },
+  );
+  assert.equal(out, 'Rapport complet final.');
+  assert.equal(replies.length, 0, 'le2e tour n a pas été consommé');
+  assert.equal(seen.length, 2, `tours: ${seen.length}`);
+  // la relance part en message UTILISATEUR « Continue. » (pas le long nudge P46)
+  assert.ok(seen[1].includes('user:Continue.'), seen[1].join(' | '));
+});

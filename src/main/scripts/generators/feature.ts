@@ -39,7 +39,7 @@ Set swFeat = swModel.FeatureManager.FeatureExtrusion3( _
     True, True, True, 0, 0, False)
 
 If swFeat Is Nothing Then
-    MsgBox "拉伸失败:请确认存在已绘制且闭合的草图(可先运行创建草图/画矩形等工具)", vbExclamation
+    MsgBox "Échec de l'extrusion : il faut une esquisse dessinée et fermée (créez d'abord une esquisse/rectangle…)", vbExclamation
     Exit Sub
 End If`;
   return wrapMain(body);
@@ -66,7 +66,7 @@ Set swFeat = swModel.FeatureManager.FeatureCut4( _
     0, 0, False)
 
 If swFeat Is Nothing Then
-    MsgBox "切除失败:请确认存在已绘制的草图且与实体相交", vbExclamation
+    MsgBox "Échec de la coupe : il faut une esquisse dessinée qui traverse le solide", vbExclamation
     Exit Sub
 End If`;
   return wrapMain(body);
@@ -91,7 +91,7 @@ Set swFeat = swModel.FeatureManager.FeatureRevolve2( _
     True, True, True)
 
 If swFeat Is Nothing Then
-    MsgBox "旋转失败:请确认草图中有闭合轮廓和一条作为旋转轴的中心线", vbExclamation
+    MsgBox "Échec de la révolution : il faut un profil fermé et une ligne centrale comme axe", vbExclamation
     Exit Sub
 End If`;
   return wrapMain(body);
@@ -125,7 +125,7 @@ Do While Not swFeat Is Nothing
 Loop
 
 swModel.ForceRebuild3 False
-MsgBox "已修改 " & count & " 个圆角特征为 ${params.radius} mm", vbInformation`;
+MsgBox "Modifié " & count & " rayon(s) d'arête en ${params.radius} mm", vbInformation`;
   return wrapMain(body);
 }
 
@@ -141,7 +141,7 @@ Dim swSelMgr As SelectionMgr
 Set swSelMgr = swModel.SelectionManager
 
 If swSelMgr.GetSelectedObjectCount2(-1) = 0 Then
-    MsgBox "请先选择一条或多条边,再执行倒斜角", vbExclamation
+    MsgBox "Sélectionnez d'abord une ou plusieurs arêtes avant le chanfrein", vbExclamation
     Exit Sub
 End If
 
@@ -152,7 +152,7 @@ Set swFeat = swModel.FeatureManager.InsertFeatureChamfer( _
     4, 1, ${d}, ${d}, 0.785398163397448, ${d})
 
 If swFeat Is Nothing Then
-    MsgBox "倒斜角失败:请确认选中的边有效", vbExclamation
+    MsgBox "Échec du chanfrein : arêtes sélectionnées invalides", vbExclamation
     Exit Sub
 End If`;
   return wrapMain(body);
@@ -174,7 +174,7 @@ Dim swSelMgr As SelectionMgr
 Set swSelMgr = swModel.SelectionManager
 
 If swSelMgr.GetSelectedObjectCount2(-1) < 2 Then
-    MsgBox "请先选择要阵列的特征 + 阵列方向(边或坐标轴)", vbExclamation
+    MsgBox "Sélectionnez la fonctionnalité à mettre en série + la direction (arête ou axe)", vbExclamation
     Exit Sub
 End If
 
@@ -189,7 +189,7 @@ Set swFeat = swModel.FeatureManager.FeatureLinearPattern5( _
     True, True, False, False, 0, 0)
 
 If swFeat Is Nothing Then
-    MsgBox "阵列失败:请确认已选中要阵列的特征和方向参考(边/轴)", vbExclamation
+    MsgBox "Échec de la série : fonctionnalité et direction (arête/axe) requises", vbExclamation
     Exit Sub
 End If`;
   return wrapMain(body);
@@ -205,7 +205,7 @@ Dim swSelMgr As SelectionMgr
 Set swSelMgr = swModel.SelectionManager
 
 If swSelMgr.GetSelectedObjectCount2(-1) = 0 Then
-    MsgBox "请先选择要镜像的特征", vbExclamation
+    MsgBox "Sélectionnez la fonctionnalité à répliquer", vbExclamation
     Exit Sub
 End If
 
@@ -218,7 +218,7 @@ Set swFeat = swModel.FeatureManager.InsertMirrorFeature2( _
     False, False, False, False, 0)
 
 If swFeat Is Nothing Then
-    MsgBox "镜像失败:请确认已选中要镜像的特征且对称面有效", vbExclamation
+    MsgBox "Échec de la réplication : fonctionnalité et plan de symétrie valides requis", vbExclamation
     Exit Sub
 End If`;
   return wrapMain(body);
@@ -241,7 +241,7 @@ Dim swDim As Dimension
 Set swDim = swModel.Parameter(${vbaString(fullName)})
 
 If swDim Is Nothing Then
-    MsgBox "找不到尺寸 ${fullName}", vbExclamation
+    MsgBox "Cote introuvable : ${fullName}", vbExclamation
     Exit Sub
 End If
 

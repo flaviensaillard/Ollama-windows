@@ -135,3 +135,14 @@ test('presets: quick-fill uses the URL for the selected protocol', () => {
   assert.ok(providersFor('anthropic').every((p) => p.urls.anthropic));
   assert.equal(providersFor('anthropic').some((p) => p.id === 'openai'), false);
 });
+
+test('presets: free provider (Gemini) resolves with its models — Groq dropped', () => {
+  assert.equal(providerForURL('https://generativelanguage.googleapis.com/v1beta/openai')?.id, 'gemini');
+  assert.equal(providerForURL('https://api.groq.com/openai/v1'), undefined,
+    'Groq retiré : TPM gratuit8K tokens < requête agent ~11K (impossible)');
+  const gm = modelOptions('openai', 'https://generativelanguage.googleapis.com/v1beta/openai').map((m) => m.value);
+  assert.ok(gm.includes('gemini-3.5-flash-lite'), 'Gemini liste flash-lite');
+  const p = PROVIDERS.find((x) => x.id === 'gemini');
+  assert.ok(p.models.some((m) => m.value === p.suggestedModel), 'suggestedModel listé');
+  assert.equal(p.supportsTools, true, 'outils');
+});

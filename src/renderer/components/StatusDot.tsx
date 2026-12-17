@@ -16,7 +16,7 @@ export function StatusDot({ connected, size = 7, busy = false, runningTool }: Pr
   const shadow = busy ? '#e8a23a66' : connected ? '#4caf7266' : '#d4545466';
   return (
     <span
-      title={busy ? `工具执行中：${runningTool ?? ''}` : undefined}
+      title={busy ? `Exécution d'un outil : ${runningTool ?? ''}` : undefined}
       style={{
         display: 'inline-block',
         width: size,

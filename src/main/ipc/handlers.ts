@@ -368,7 +368,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null) {
         onEvent: send,
         // P35: tell user we're on VBS fallback so they know tools are limited + scripts aren't verified
         degradedNotice:
-          `⚠️ Python 组件未启动，已降级为内置 VBS 引擎——工具集较少（无视觉分析 analyze_view、无压缩/解压缩组件），且脚本执行结果不做校验，可能“报告成功但实际未生效”。\n原因：${sidecarError}\n`,
+          `⚠️ Composant Python non démarré — bascule sur le moteur VBS intégré : moins d'outils (pas de vision analyze_view, pas de compression/décompression), scripts non vérifiés, un « succès » peut être rapporté sans effet réel.\nRaison : ${sidecarError}\n`,
         backup: async () => {
           const r = await backupActiveDocument(bridge);
           return r.backupPath ?? null;

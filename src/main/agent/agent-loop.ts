@@ -50,12 +50,12 @@ const TOOL_RESULT_MAX_CHARS = 4000;
 
 function clip(s: string): string {
   return s.length > TOOL_RESULT_MAX_CHARS
-    ? s.slice(0, TOOL_RESULT_MAX_CHARS) + `\n…(截断，共 ${s.length} 字符)`
+    ? s.slice(0, TOOL_RESULT_MAX_CHARS) + `\n…(tronqué, ${s.length} caractères au total)`
     : s;
 }
 
 function toolMsg(call: ToolCall, resultText: string): ChatMessage {
-  return { role: 'tool', toolCallId: call.id ?? call.name, content: resultText };
+  return { role: 'tool', toolCallId: call.id || call.name, content: resultText };
 }
 
 async function executeTool(engine: ScriptEngine, call: ToolCall): Promise<string> {
@@ -63,14 +63,14 @@ async function executeTool(engine: ScriptEngine, call: ToolCall): Promise<string
   try {
     gen = generateScript(call.name, call.parameters);
   } catch (err) {
-    return `工具 ${call.name} 生成脚本失败：${err instanceof Error ? err.message : String(err)}`;
+    return `L'outil ${call.name} n'a pas pu générer le script : ${err instanceof Error ? err.message : String(err)}`;
   }
   const check = validateScript(gen.code, gen.language);
-  if (!check.safe) return `工具 ${call.name} 未通过安全校验：${check.issues.join('; ')}`;
+  if (!check.safe) return `L'outil ${call.name} a échoué au contrôle de sécurité : ${check.issues.join('; ')}`;
   const result = await engine.run(gen.code, gen.language);
   return result.success
-    ? `✅ ${call.name} 执行成功。${clip(result.output || '')}`.trim()
-    : `❌ ${call.name} 执行失败：${clip(result.error || '未知错误')}`;
+    ? `✅ ${call.name} exécuté avec succès. ${clip(result.output || '')}`.trim()
+    : `❌ ${call.name} a échoué : ${clip(result.error || 'erreur inconnue')}`;
 }
 
 export async function runAgentLoop(
@@ -97,7 +97,7 @@ export async function runAgentLoop(
   }
 
   for (let round = 0; round < maxRounds; round++) {
-    if (opts.signal?.aborted) throw new Error('已取消');
+    if (opts.signal?.aborted) throw new Error('Annulé');
 
     history = truncateMessages(history, '', '', opts.contextWindow);
 
@@ -121,7 +121,7 @@ export async function runAgentLoop(
     history.push({ role: 'assistant', content: resp.content ?? '', toolCalls: resp.toolCalls });
 
     for (const call of resp.toolCalls) {
-      if (opts.signal?.aborted) throw new Error('已取消');
+      if (opts.signal?.aborted) throw new Error('Annulé');
 
       let resultText: string;
       // P44: sole emitter of confirm_request on this path too (see agent-loop-sidecar)
@@ -129,7 +129,7 @@ export async function runAgentLoop(
         opts.onEvent?.({ type: 'confirm_request', toolCall: call });
         const approved = await opts.confirmTool(call);
         if (!approved) {
-          resultText = `⛔ 用户拒绝执行 ${call.name}。请调整方案或询问用户意图。`;
+          resultText = `⛔ L'utilisateur a refusé ${call.name}. Ajustez le plan ou demandez-lui son intention.`;
           call.result = resultText;
           opts.onEvent?.({ type: 'tool_result', toolCall: call });
           history.push(toolMsg(call, resultText));
@@ -145,6 +145,6 @@ export async function runAgentLoop(
     }
   }
 
-  opts.onEvent?.({ type: 'error', error: `达到最大工具调用轮数(${maxRounds})，已停止。` });
-  return finalText || `已执行多步操作但未收敛（达到 ${maxRounds} 轮上限）。`;
+  opts.onEvent?.({ type: 'error', error: `Nombre maximal d'appels d'outils (${maxRounds}) atteint — arrêt.` });
+  return finalText || `Opérations multiples exécutées sans convergence (limite de ${maxRounds} tours atteinte).`;
 }

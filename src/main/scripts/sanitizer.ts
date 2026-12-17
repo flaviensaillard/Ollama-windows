@@ -19,46 +19,46 @@ interface BlockedPattern {
 
 const BLOCKED_PATTERNS: BlockedPattern[] = [
   // —— 进程与系统控制 ——
-  { pattern: /\b(kill|taskkill|shutdown|logoff)\b/i, reason: '进程终止/系统关闭' },
-  { pattern: /\bformat\s+[a-z]:\s*[\\/]?/i, reason: '磁盘格式化' },
-  { pattern: /\breg(?:\.exe)?\s+(add|delete|import)\b/i, reason: '注册表修改' },
-  { pattern: /\bnet\s+(user|localgroup|accounts)\b/i, reason: '用户账户管理' },
-  { pattern: /\bset-executionpolicy\b/i, reason: '修改 PowerShell 执行策略' },
+  { pattern: /\b(kill|taskkill|shutdown|logoff)\b/i, reason: 'Arrêt de processus / extinction système' },
+  { pattern: /\bformat\s+[a-z]:\s*[\\/]?/i, reason: 'Formatage de disque' },
+  { pattern: /\breg(?:\.exe)?\s+(add|delete|import)\b/i, reason: 'Modification du registre' },
+  { pattern: /\bnet\s+(user|localgroup|accounts)\b/i, reason: 'Gestion de comptes utilisateurs' },
+  { pattern: /\bset-executionpolicy\b/i, reason: 'Changement de politique d\'exécution PowerShell' },
 
   // —— 动态执行（P6：黑名单的逃逸门，必须全堵）——
-  { pattern: /\b(ExecuteGlobal|Execute|Eval)\s*[(]/i, reason: 'VBS 动态代码执行', languages: ['vba'] },
-  { pattern: /\b(eval|exec|compile)\s*\(/, reason: 'Python 动态代码执行', languages: ['python'] },
-  { pattern: /\b__import__\s*\(/, reason: 'Python 动态导入', languages: ['python'] },
-  { pattern: /\bimportlib\b/, reason: 'Python importlib 动态导入', languages: ['python'] },
-  { pattern: /\bimport\s+ctypes\b|\bctypes\./, reason: 'Python ctypes 原生调用', languages: ['python'] },
+  { pattern: /\b(ExecuteGlobal|Execute|Eval)\s*[(]/i, reason: 'Exécution de code dynamique VBS', languages: ['vba'] },
+  { pattern: /\b(eval|exec|compile)\s*\(/, reason: 'Exécution de code dynamique Python', languages: ['python'] },
+  { pattern: /\b__import__\s*\(/, reason: 'Import dynamique Python', languages: ['python'] },
+  { pattern: /\bimportlib\b/, reason: 'Import dynamique Python (importlib)', languages: ['python'] },
+  { pattern: /\bimport\s+ctypes\b|\bctypes\./, reason: 'Appel natif Python (ctypes)', languages: ['python'] },
 
   // —— 文件系统危险操作(VBA) ——
   {
     pattern: /\b(Kill|DeleteFile|RmDir|FileSystemObject\.DeleteFile|FileSystemObject\.DeleteFolder)\s*\(/i,
-    reason: 'VBA 文件/目录删除',
+    reason: 'Suppression de fichiers/dossiers VBA',
     languages: ['vba'],
   },
-  { pattern: /\bShell\s*\(/i, reason: 'VBA Shell 命令执行', languages: ['vba'] },
-  { pattern: /\bWScript\.Shell\b/i, reason: 'Windows Script Host 命令执行', languages: ['vba'] },
-  { pattern: /\bCreateObject\s*\(\s*["']WScript/i, reason: '创建 WScript 对象', languages: ['vba'] },
+  { pattern: /\bShell\s*\(/i, reason: 'Exécution de commande via Shell VBA', languages: ['vba'] },
+  { pattern: /\bWScript\.Shell\b/i, reason: 'Exécution de commande via Windows Script Host', languages: ['vba'] },
+  { pattern: /\bCreateObject\s*\(\s*["']WScript/i, reason: 'Création d\'objet WScript', languages: ['vba'] },
   // P6: 其余高危 COM 对象
-  { pattern: /\bCreateObject\s*\(\s*["']Shell\.Application/i, reason: '创建 Shell.Application 对象', languages: ['vba'] },
-  { pattern: /\bWScript\.CreateObject\b/i, reason: 'WScript.CreateObject 对象创建', languages: ['vba'] },
-  { pattern: /\bwinmgmts:/i, reason: 'WMI 系统管理访问', languages: ['vba'] },
-  { pattern: /\bGetObject\s*\(\s*["'](?!,)/i, reason: 'GetObject 绑定外部对象(仅允许连接 SolidWorks)', languages: ['vba'] },
+  { pattern: /\bCreateObject\s*\(\s*["']Shell\.Application/i, reason: 'Création d\'objet Shell.Application', languages: ['vba'] },
+  { pattern: /\bWScript\.CreateObject\b/i, reason: 'Création d\'objet via WScript.CreateObject', languages: ['vba'] },
+  { pattern: /\bwinmgmts:/i, reason: 'Accès WMI (gestion système)', languages: ['vba'] },
+  { pattern: /\bGetObject\s*\(\s*["'](?!,)/i, reason: 'GetObject sur objet externe (seule la connexion SolidWorks est autorisée)', languages: ['vba'] },
 
   // —— 文件系统危险操作(Python) ——
-  { pattern: /\bos\.(system|popen|execl?|execvp?|spawnl?)\b/, reason: 'Python 命令执行', languages: ['python'] },
-  { pattern: /\bsubprocess\.(call|run|Popen|check_output)\b/, reason: 'subprocess 调用', languages: ['python'] },
-  { pattern: /\bshutil\.rmtree\b/, reason: 'shutil 递归删除', languages: ['python'] },
-  { pattern: /\bos\.remove\b/, reason: 'os.remove 文件删除', languages: ['python'] },
-  { pattern: /\bos\.unlink\b/, reason: 'os.unlink 文件删除', languages: ['python'] },
+  { pattern: /\bos\.(system|popen|execl?|execvp?|spawnl?)\b/, reason: 'Exécution de commande Python', languages: ['python'] },
+  { pattern: /\bsubprocess\.(call|run|Popen|check_output)\b/, reason: 'Appel subprocess', languages: ['python'] },
+  { pattern: /\bshutil\.rmtree\b/, reason: 'Suppression récursive shutil', languages: ['python'] },
+  { pattern: /\bos\.remove\b/, reason: 'Suppression de fichier (os.remove)', languages: ['python'] },
+  { pattern: /\bos\.unlink\b/, reason: 'Suppression de fichier (os.unlink)', languages: ['python'] },
 
   // —— 网络请求 ——
-  { pattern: /\b(Invoke-WebRequest|Invoke-RestMethod)\b/i, reason: 'PowerShell 网络请求' },
-  { pattern: /\b(curl|wget)\s+https?:/i, reason: '命令行下载' },
-  { pattern: /\bMSXML2\.(XMLHTTP|ServerXMLHTTP)\b/i, reason: 'VBA 发起 HTTP 请求', languages: ['vba'] },
-  { pattern: /^\s*import\s+(urllib|requests|httpx|aiohttp|socket)\b/m, reason: 'Python 网络库', languages: ['python'] },
+  { pattern: /\b(Invoke-WebRequest|Invoke-RestMethod)\b/i, reason: 'Requête réseau PowerShell' },
+  { pattern: /\b(curl|wget)\s+https?:/i, reason: 'Téléchargement en ligne de commande' },
+  { pattern: /\bMSXML2\.(XMLHTTP|ServerXMLHTTP)\b/i, reason: 'Requête HTTP depuis VBA', languages: ['vba'] },
+  { pattern: /^\s*import\s+(urllib|requests|httpx|aiohttp|socket)\b/m, reason: 'Bibliothèque réseau Python', languages: ['python'] },
 ];
 
 export function validateScript(code: string, language: ScriptLanguage): ScriptValidation {

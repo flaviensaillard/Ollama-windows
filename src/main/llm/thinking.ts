@@ -103,7 +103,7 @@ export type ReasoningDialect = 'auto' | 'none' | 'effort' | 'qwen' | 'zhipu' | '
 export function detectDialect(baseURL?: string): Exclude<ReasoningDialect, 'auto'> {
   const u = (baseURL ?? '').toLowerCase();
   if (u.includes('dashscope')) return 'qwen';            // enable_thinking + thinking_budget
-  if (u.includes('bigmodel') || u.includes('zhipu')) return 'zhipu';  // thinking.type
+  if (u.includes('bigmodel') || u.includes('zhipu') || u.includes('z.ai')) return 'zhipu';  // thinking.type (api.z.ai = plateforme internationale)
   if (u.includes('deepseek')) return 'deepseek';         // thinking.type
   // P54: MiniMax M3 takes thinking:{type: enabled|adaptive|disabled} — NOT reasoning_effort.
   // Sending the wrong one was silently ignored (the 400 fallback stripped it), so the
@@ -337,4 +337,68 @@ export function isReasoningParamError(body: string): boolean {
     || b.includes('not allowed') || b.includes('unrecognized') || b.includes('extra')
     || b.includes('not supported');
   return complains && REASONING_FIELDS.some((f) => b.includes(f));
+}
+
+
+/** z.ai / Zhipu GLM : HTTP400 code1214 « The messages parameter is illegal ». */
+export function isMessagesIllegalError(body: string): boolean {
+  const b = (body || '').toLowerCase();
+  if (!b) return false;
+  return b.includes('messages parameter is illegal') || /"code"\s*:\s*"?1214/.test(b);
+}
+
+/** Placeholders payload (jamais affichés à l'utilisateur) — texte NON vide exigé par GLM. */
+export const HIST_EMPTY_CONTENT = 'Je continue.';
+export const TOOL_EMPTY_RESULT = '(aucune sortie)';
+
+/**
+ * Assainissement UNE fois pour z.ai GLM (1214) : assistant vide/whitespace,
+ * raisonnement re-joué dans l'historique, user absent, tool result orphelin.
+ * changed=false → pas de rejeu (évite une boucle de retry).
+ */
+export function sanitizeMessagesForProvider(messages: any[]): { messages: any[]; changed: boolean } {
+  let changed = false;
+  const out = (Array.isArray(messages) ? messages : []).map((m: any) => {
+    if (!m || typeof m !== 'object') return m;
+    if (m.role === 'assistant') {
+      const n = { ...m };
+      if ('reasoning_content' in n) { delete n.reasoning_content; changed = true; }
+      if ('reasoning' in n) { delete n.reasoning; changed = true; }
+      if (typeof n.content !== 'string' || !n.content.trim()) {
+        n.content = HIST_EMPTY_CONTENT;
+        changed = true;
+      }
+      if (Array.isArray(n.tool_calls)) {
+        n.tool_calls = n.tool_calls.map((tc: any) => {
+          if (!tc || typeof tc !== 'object') return tc;
+          const fn = tc.function && typeof tc.function === 'object' ? tc.function : {};
+          const args = typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {});
+          const id = typeof tc.id === 'string' && tc.id ? tc.id
+            : typeof fn.name === 'string' && fn.name ? fn.name : 'call';
+          const fixed = { ...tc, id, type: tc.type || 'function', function: { ...fn, name: fn.name ?? '', arguments: args } };
+          if (JSON.stringify(fixed) !== JSON.stringify(tc)) changed = true;
+          return fixed;
+        });
+      }
+      return n;
+    }
+    if (m.role === 'tool') {
+      if (typeof m.content !== 'string' || !m.content.trim()) {
+        changed = true;
+        return { ...m, content: TOOL_EMPTY_RESULT };
+      }
+      return m;
+    }
+    if ((m.role === 'user' || m.role === 'system') && (typeof m.content !== 'string' || !m.content.trim())) {
+      changed = true;
+      return { ...m, content: m.role === 'user' ? '(message vide)' : '(systeme)' };
+    }
+    return m;
+  });
+  if (!out.some((m: any) => m && m.role === 'user')) {
+    const at = out.findIndex((m: any) => m && m.role === 'system');
+    out.splice(at >= 0 ? at + 1 : 0, 0, { role: 'user', content: '(suite de la conversation)' });
+    changed = true;
+  }
+  return { messages: out, changed };
 }
