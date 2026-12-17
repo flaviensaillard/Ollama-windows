@@ -5,15 +5,16 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v29` (étape33) — build **50050010149** ✓ (exe 113 845 930 o @12:16Z)
+- **Version livrée** : `audit-v30` (étape34) — build **50058778559** ✓ rerun (exe 113 846 885 o @13:09Z)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **33 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v29)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **34 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v30)
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v30 | infos.symboles_cotes (Ø/filetage structurels) + infos.ann_types (histogramme → axes) | 50058778559 ✓ |
 | v29 | enrichissement VBS (cscript) : props du .SLDDRW, notes, textes cotes, annotations — résumé dans erreurs_detail | 50050010149 ✓ |
 | v28 | GetNames/Get3 via sw_get (tuple late-binding P133), tri valeur sans @, bannière matiere_consigne, erreurs GetNotes visibles | 50044600353 ✓ |
 | v27 | balayage GetNames matière (SW FR « Matériau »), erreurs traverse visibles, règles « non lible ≠ vide » + avertissement=caveat | 50041511118 ✓ |
