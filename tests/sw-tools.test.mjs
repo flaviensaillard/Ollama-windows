@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   SW_TOOLS,
   CATEGORY_LABELS,
@@ -113,6 +114,18 @@ test('v39 AUDIT PROTOCOL :2 captures avant synthèse', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('AUDIT PROTOCOL'), 'protocole');
   assert.ok(AGENT_SYSTEM_PROMPT.includes('analyze_view(recapture=true)'), 'captures');
   assert.ok(AGENT_SYSTEM_PROMPT.includes('image-only facts'), 'faits image');
+});
+
+// v41 : la matière = comme le reste du cartouche — la bannière ne prime
+// plus sur la capture : lire la cellule d'abord, « à confirmer » = dernier recours
+test('v41 matière : capture d’abord, comme les autres champs', () => {
+  assert.ok(ANALYZE_CHECKLIST.includes('LA LIRE SUR LA CAPTURE comme le reste du cartouche'),
+    'checklist FR : lire la cellule sur la capture');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('READ the MATIÈRE cell on the audit capture'),
+    'prompt EN : lire la cellule d’abord');
+  const guide = readFileSync('src/main/agent/agent-loop-sidecar.ts', 'utf8');
+  assert.ok(guide.includes('lu sur le plan » (à confirmer seulement si la cellule est absente'),
+    'guidance : citer la valeur de la capture comme les autres champs');
 });
 
 // v38 : complétude — une ligne PAR point de checklist, jamais d'omission

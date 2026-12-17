@@ -709,8 +709,10 @@ async function handleAnalyzeView(
         + "hachures vs moletage, profondeurs de filetage et complétude ; ne juge jamais ces points sur l'image seule."
         + " Cartouche (matière, traitement) : ne conclus JAMAIS « champ vide » d'une capture qui ne montre "
         + "pas le cartouche — les valeurs API sont dans le dernier audit_drawing (infos.cartouche / "
-        + "infos.cartouche_feuille / infos.props_piece) : cite-les ; traitement incompatible avec la matière "
-        + "(bible §12) = anomalie [BLOQUANT]."
+        + "infos.cartouche_feuille / infos.props_piece) : cite-les ; si l'API ne porte pas la matière "
+        + "mais que la capture montre la cellule MATIÈRE, cite sa valeur comme les autres champs "
+        + "« lu sur le plan » (à confirmer seulement si la cellule est absente de l'image) ; "
+        + "traitement incompatible avec la matière (bible §12) = anomalie [BLOQUANT]."
         + " RÉPONSE OBLIGATOIRE : UNE LIGNE PAR POINT de la checklist (axes, profondeur, matière, "
         + "longueur totale & Ø ext, hachures, redondance) avec verdict présent ou manquant — aucun "
         + "point ne peut être omis, même si la question ne demande que « ce qui manque ».",

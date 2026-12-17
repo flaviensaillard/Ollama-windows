@@ -1625,17 +1625,25 @@ def audit_drawing(ctx: Context, path: str = ""):
             # v28 : bannière auto-portante — le modèle doit voir la consigne
             # DANS le JSON (run v27 : il a ignoré la règle de prompt).
             report["infos"]["matiere_consigne"] = (
-                "MATIÈRE NON LISIBLE PAR L'API — écrire « Matière : à confirmer "
-                "manuellement » [secondaire] ; ne JAMAIS dire « vide » ou "
-                "« non renseignée ». CETTE CONSIGNE PRIME sur bible §2 : une "
-                "non-lecture API n'est PAS une matière vide sur le plan — "
-                "jamais [BLOQUANT] pour ça ; [BLOQUANT] matière = seulement si "
-                "une capture montre le champ cartouche BLANC."
+                "MATIÈRE ABSENTE DE L'API — COMME POUR LE RESTE DU CARTOUCHE : "
+                "LA LIRE SUR LA CAPTURE (cellule MATIÈRE du cartouche) et citer "
+                "la valeur vue : « Matière : X (lu sur le plan) ». Seulement si "
+                "la capture ne montre pas cette cellule : « Matière : à "
+                "confirmer manuellement » [secondaire]. JAMAIS « vide » / "
+                "« non renseignée ». PRIME sur bible §2 — non-lecture API ≠ "
+                "matière vide ; [BLOQUANT] matière = seulement si une capture "
+                "montre le champ cartouche BLANC."
             )
         # v34 : le cartouche doit être LU et PASSÉ AU MODÈLE — piège utilisateur
         # (Treatment rempli, rapport « champ vide ») : les props API = source.
         if isinstance(ref_diag, dict):
             cart = {k: v for k, v in (ref_diag.get("props_plan") or {}).items() if k}
+            # v41 : la matière = un champ du cartouche comme les autres (même
+            # dict) — elle vient de la PIÈCE ( Matériau config-scope ), pas du
+            # dessin : on la range ici quand le pipeline l'a lue, pour que le
+            # modèle la traite comme échelle/format (FACT, pas de cas spécial).
+            if report_matiere and not any("mat" in str(k).lower() for k in cart):
+                cart["matière"] = report_matiere
             if cart:
                 report["infos"]["cartouche"] = cart
             else:
@@ -1660,8 +1668,9 @@ def audit_drawing(ctx: Context, path: str = ""):
                 "valeur listée est VRAIE — ne jamais écrire « champ vide » pour "
                 "elle. Traitement/finition vide = normal (jamais finding) ; "
                 "valeur incompatible avec la matière (bible §12) = anomalie "
-                "[BLOQUANT]. Matière absente de l'API : appliquer "
-                "matiere_consigne, jamais « vide »."
+                "[BLOQUANT]. Matière absente de l'API : d'abord la lire sur la "
+                "capture (comme échelle/format), puis matiere_consigne — "
+                "jamais « vide »."
             )
         det = report.setdefault("erreurs_detail", [])
         # v37 : preuves EN TÊTE et courtes (l'UI tronque la queue du JSON)
@@ -1782,7 +1791,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                 report["infos"]["unites"] = _un.get(u, str(u))
         except Exception:  # noqa: BLE001
             pass
-        report["build"] = "audit-v40"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v41"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:
