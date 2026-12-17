@@ -314,7 +314,8 @@ def _collect_via_annotations(view, vname: str, dims: list[dict],
             break
 
 
-def _scan_views(sheets, dims: list[dict], plan_texts: list[str]) -> tuple[int, int, list[str], bool]:
+def _scan_views(sheets, dims: list[dict], plan_texts: list[str],
+                note_errs: list[str] | None = None) -> tuple[int, int, list[str], bool]:
     """Scanne une source de vues (liste de listes) → (n_views, errors, details, ok).
     ok = la source a rendu au moins une vue EXPLOITABLE (nom lisible ou cote)."""
     n_views = 0
@@ -375,12 +376,16 @@ def _scan_views(sheets, dims: list[dict], plan_texts: list[str]) -> tuple[int, i
                 # d'annotations pour les notes — même quand les cotes marchent
                 # (v25 : le walk n'était appelé qu'en repli cotes → notes jamais
                 # collectées → textes_plan [] et redondance invisible).
-                if not plan_texts:
+                if not plan_texts and note_errs is not None and len(note_errs) < 6:
                     try:
                         _collect_via_annotations(view, vname, dims, plan_texts,
                                                  want_notes=True, want_dims=False)
-                    except Exception:  # noqa: BLE001
-                        pass
+                        if not plan_texts:
+                            note_errs.append(
+                                f"{vname}: traverse ok mais0 note (GetFirstAnnotation → None?)"
+                            )
+                    except Exception as e:  # noqa: BLE001
+                        note_errs.append(f"{vname}: {e}")
                 try:
                     arr = sw_get(view, "GetDisplayDimensions") or ()
                     if not isinstance(arr, (list, tuple)):
@@ -490,7 +495,7 @@ def conseil_croquis(infos: dict, editing: bool) -> str:
             "audit PARTIEL. Ferme le plan ET la pièce, rouvre-les, puis relance.")
 
 
-def _collect_dims(draw) -> tuple[list[dict], int, int, list[str], list[str], str]:
+def _collect_dims(draw, note_errs: list[str] | None = None) -> tuple[list[dict], int, int, list[str], list[str], str]:
     """→ (dims, nb_vues, nb_erreurs, détails, textes_notes, source).
 
     v17 : chaîne de sources — sur certaines machines (SW2023, Pièce33) le
@@ -538,7 +543,7 @@ def _collect_dims(draw) -> tuple[list[dict], int, int, list[str], list[str], str
             sheets = []
         if not sheets or not any(s for s in sheets if s):
             continue
-        nv, er, det, ok = _scan_views(sheets, dims, plan_texts)
+        nv, er, det, ok = _scan_views(sheets, dims, plan_texts, note_errs)
         if ok:
             n_views, errors, details = nv, er, det
             chosen_source = label
@@ -551,7 +556,7 @@ def _collect_dims(draw) -> tuple[list[dict], int, int, list[str], list[str], str
                 except Exception:  # noqa: BLE001
                     s2 = []
                 if s2 and any(s for s in s2 if s):
-                    _scan_views(s2, dims, plan_texts)
+                    _scan_views(s2, dims, plan_texts, note_errs)
             break
         n_views = nv
         errors += er
@@ -638,9 +643,14 @@ def _matiere_from_model(ref) -> tuple[str | None, str]:
                 r = cpm.GetNames()
                 if isinstance(r, (list, tuple)):
                     names = [str(x) for x in r]
-            except Exception:  # noqa: BLE001
-                pass
-            for nm in ("Material", "Matière", "Matiere", *names):
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"GetNames: {e}")
+            # v27 : on balaye TOUS les noms (SW FR = « Matériau » possible) et on
+            # garde l'échantillon de noms dans le diagnostic pour cibler au run+1.
+            mat_like = [n for n in names
+                        if re.search(r"mat.r|material|matter|stoff", n, re.I)]
+            for nm in dict.fromkeys(("Material", "Matière", "Matiere",
+                                     *mat_like, *names)):
                 try:
                     r = cpm.Get3(nm, False, "", "")
                     if isinstance(r, tuple):
@@ -652,7 +662,8 @@ def _matiere_from_model(ref) -> tuple[str | None, str]:
                         return r.strip(), f"propriété custom « {nm} »"
                 except Exception:  # noqa: BLE001
                     continue
-            errs.append("aucune propriété Material/Matière exploitable")
+            sample = ", ".join(names[:15]) or "aucune"
+            errs.append(f"props [{sample}] : aucune valeur matière")
     except Exception as e:  # noqa: BLE001
         errs.append(f"Extension/CPM: {e}")
     return None, " | ".join(errs) or "inconnu"
@@ -840,13 +851,17 @@ def audit_drawing(ctx: Context, path: str = ""):
         if int(sw_get(model, "GetType") or 0) != 3:
             raise SWError("le document cible n'est pas un plan (.slddrw)")
         typeinfo.flag_methods(model, "IDrawingDoc")
-        dims, n_views, dim_errors, dim_details, plan_texts, source_vues = _collect_dims(model)
+        ann_view_errs: list[str] = []
+        dims, n_views, dim_errors, dim_details, plan_texts, source_vues = _collect_dims(
+            model, ann_view_errs)
         # v25 : notes au niveau DOCUMENT — le cartouche vit dans le format de
         # feuille (hors vues) : la traverse par vue ne le voyait jamais.
         walk_doc_err = ""
         try:
             _collect_via_annotations(model, "(feuille)", dims, plan_texts,
                                      want_notes=True, want_dims=False)
+            if not plan_texts:
+                walk_doc_err = "traverse document ok mais0 note (GetFirstAnnotation2 → None)"
         except Exception as e:  # noqa: BLE001
             walk_doc_err = str(e)
 
@@ -981,10 +996,12 @@ def audit_drawing(ctx: Context, path: str = ""):
                     ref_diag["matiere"] = f"{mat_txt} (lu dans les textes du plan)"
         if report_matiere:
             report["infos"]["matiere_modele"] = report_matiere
-        if walk_doc_err:
-            report.setdefault("erreurs_detail", []).append(
-                f"traverse annotations (document) : {walk_doc_err}"
-            )
+        det = report.setdefault("erreurs_detail", [])
+        if walk_doc_err and len(det) < 6:
+            det.append(f"traverse annotations (document) : {walk_doc_err}")
+        if ann_view_errs and len(det) < 6:
+            det.append("traverse annotations (vues) : "
+                       + " || ".join(ann_view_errs[:3]))
         for red in _redondance_appels(plan_texts):
             report["surcotation"].append(red)
         report["drawing"] = path or str(sw_get(model, "GetPathName") or "(non enregistré)")
@@ -1026,7 +1043,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v26"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v27"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

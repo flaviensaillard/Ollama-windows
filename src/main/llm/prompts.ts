@@ -167,6 +167,8 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply 
 - ONE tool call per assistant turn on this provider: batching several tool calls in one turn gets their names concatenated (read_guidanceaudit_drawing…) and rejected — call them one at a time.
 - STRUCTURAL OVERRIDES — trust these over the image (audit_drawing.infos/surcotation):
   - infos.matiere_modele present → write « Matière : <valeur> » in the report and NEVER claim the material field is empty (the image read is unreliable; the model file or the plan's own notes are the truth).
+  - modele_ref.matiere starting with « non lue » → the API could not READ the property (not the same as empty!): write « Matière : non lisible par l'API — à confirmer manuellement » [secondaire], NEVER « matière non renseignée » [BLOQUANT].
+  - The avertissement (audit PARTIEL) is a CAVEAT about audit coverage, not a defect of the drawing — mention it as a limit, do not list it among the plan's [BLOQUANT] missing items.
   - surcotation entry type=redondance_appel (same thread callout on several views) → you MUST report it as surcotation [secondaire] — do not miss it.
 - MANQUE discipline: list an item ONLY with positive evidence it is absent (structural data, or clearly unseen in the capture). Items that are PRESENT must never appear under MANQUE.
 - Projection: this workshop's drawings are FIRST-angle (European) unless an explicit projection symbol says otherwise — never flag the view layout as an anomaly.

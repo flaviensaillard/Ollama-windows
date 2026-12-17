@@ -324,3 +324,26 @@ def test_redondance_virgule_et_multiplication_equivalentes():
     texts = ["[Vue1] M5×0,8", "[Vue2] M5x0.8"]
     reds = A._redondance_appels(texts)
     assert len(reds) == 1 and reds[0]["cote"] == "M5X0.8"
+
+
+# ---------- v27 : diagnostic matière avec échantillon de propriétés ----------
+def test_matiere_diag_contient_props():
+    class _CPM:
+        def GetNames(self):
+            return ["Titre", "Matériau", "Décalage"]
+
+        def Get3(self, nm, cached, v, r):
+            if nm == "Matériau":
+                return (True, "POM C", "POM C")
+            return (False, "", "")
+
+    class _Ext:
+        def CustomPropertyManager(self, cfg):
+            return _CPM()
+
+    class _M:
+        Extension = _Ext()
+
+    val, diag = A._matiere_from_model(_M())
+    assert val == "POM C"
+    assert "Matériau" in diag
