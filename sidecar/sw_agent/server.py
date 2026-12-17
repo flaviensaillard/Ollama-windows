@@ -175,6 +175,27 @@ def _advisory(ctx: Context) -> dict | None:
                     "修改类操作建议逐步确认；结果以 _verified 为准。"}
 
 
+def _suggest_split(name: str) -> str:
+    """v24 : le fournisseur LLM émet des noms CONCATÉNés (« read_guidanceaudit_
+    drawinganalyze_view » —2 puis3 noms observés) : on pèle les outils connus
+    par plus-long-préfixe jusqu'à épuisement → suggestion de découpage pour que
+    le modèle se corrige en1 tour."""
+    # registry = outils sidecar ; analyze_view est géré côté TS (agent-loop)
+    # mais apparaît dans les noms concaténés observés.
+    known = set(registry.TOOLS) | {"analyze_view"}
+    parts: list[str] = []
+    rest = name
+    while rest:
+        t1 = max((k for k in known if rest.startswith(k)), key=len, default=None)
+        if t1 is None:
+            return ""
+        parts.append(t1)
+        rest = rest[len(t1):]
+    if len(parts) >= 2:
+        return " — corrupted name; call them separately: " + " then ".join(parts)
+    return ""
+
+
 def _call(ctx: Context, name: str, args: dict, op_id=None, expect_state=None):
     """One tool call on the COM thread. Dead connection → reconnect once and retry."""
     cached = GUARD.get(op_id)
@@ -189,17 +210,7 @@ def _call(ctx: Context, name: str, args: dict, op_id=None, expect_state=None):
                          f"document state moved on (expected {expect_state}, now {GUARD.state_version}) — "
                          "re-read (list_features / list_faces) before acting.")
     if registry.TOOLS.get(name) is None:
-        # v21 : le fournisseur LLM émet parfois des noms CONCATÉNés
-        # (« read_guidanceaudit_drawing ») — on propose la décomposition
-        # pour que le modèle se corrige en1 tour au lieu de2-3.
-        hint = ""
-        known = registry.TOOLS.keys()
-        for t1 in sorted(known, key=len, reverse=True):
-            if name.startswith(t1) and len(name) > len(t1):
-                rest = name[len(t1):]
-                if rest in known:
-                    hint = f" — corrupted name; call them separately: {t1} then {rest}"
-                    break
+        hint = _suggest_split(name)
         raise CodedError("UNKNOWN_TOOL", f"unknown tool: {name}{hint}")
 
     def work():

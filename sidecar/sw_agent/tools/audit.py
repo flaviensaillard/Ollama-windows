@@ -872,7 +872,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v23"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v24"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

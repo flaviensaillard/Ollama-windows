@@ -22,7 +22,8 @@
 | Trait **alterné** fin (long-court-long) | Ligne de pli, de rupture |
 
 **Hachures (à45°, fines, espacées) = matière sectionnée par une coupe** — jamais un
-motif fonctionnel. Une vue en coupe coupe la pièce le long d'un plan et montre la
+motif fonctionnel. **Le motif exact dépend de la matière (§12)** : croisillons sur
+plastique = normal, ce n'est pas une anomalie. Une vue en coupe coupe la pièce le long d'un plan et montre la
 matière pleine hachurée ; la pièce elle-même reste lisse.
 
 **Moletage ≠ hachures** : le moletage est un motif fonctionnel explicite (§9),
@@ -39,9 +40,13 @@ appelé par une désignation — il n'est jamais déduit des hachures.
   la zone de titre en bas à droite ; repères de zone A-B-C… /1-2-3… sur les bords).
 - **ISO 7200** : champs de données du cartouche (titre, fichier, matériau, traitement,
   unités, échelle, poids, dessiné/contrôle/approuvé, date, n° de plan).
-- Un cartouche incomplet (matière, traitement, poids vides) = **anomalie de plan**
-  à signaler en audit — la pièce ne peut être fabriquée ni contrôlée sans matière
-  ni traitement.
+- **Matière vide ou illisible = anomalie [BLOQUANT]** — la pièce ne peut être
+  fabriquée ni contrôlée sans matière.
+- **Traitement et finition FACULTATIFS** : champ vide = normal (beaucoup de
+  pièces sont livrées « brut d'usinage ») — **jamais un finding d'audit**.
+  Seule une valeur **incompatible avec la matière** (ex. « trempe 60 HRC » ou
+  « zincage » sur une pièce en POM) est une anomalie — voir §12.
+- Poids vide = [info], pas bloquant.
 
 ---
 
@@ -243,7 +248,7 @@ sur le plan ou la fiche, ce n'est pas une exigence d'ISO 6410.
 5. **filetages avec profondeur** (§7) ;
 6. **épaisseurs de paroi** sur pièce de révolution ;
 7. **état de surface** des surfaces fonctionnelles (§8) ;
-8. **cartouche complet** : matière, traitement, poids, dessiné par (§2) ;
+8. **cartouche** : matière renseignée + unités/échelle/norme (§2) — traitement/finition vides = normal (§12) ;
 9. sur pièce de révolution : le **diamètre de référence du tournage** et la
    **cote d'ensemble** qui ferme la chaîne.
 
@@ -315,7 +320,36 @@ générale — c'est le point de vue du rapport d'audit (un manque ici =
 | **Perçage / taraudage** | Ø de perçage (M5 → Ø5,5 ISO 273), **une profondeur de taraudage pour CHAQUE trou** (cote muette = convention 1,25×d), profondeur totale, forme du fond, taraudage borgne → profondeur utile ≠ profondeur totale |
 | **Pliage (tôle)** | Épaisseur, angle plié, **rayon intérieur**, ligne de pliage repérée, sens du pliage, longueur développée si demandée |
 | **Découpe laser / jet d'eau** | Contour complet et fermé, épaisseur matière, trous/perçages intégrés au contour, tailles minimales admissibles, marquages si requis ; sur tôle : pièce développée |
-| **Toutes opérations** | Matière + traitement (cartouche), tolérance générale ISO 2768 + classe, état de surface global, zones à usiner après traitement identifiables |
+| **Toutes opérations** | Matière au cartouche, tolérance générale ISO 2768 + classe, état de surface global ; traitement/finition SEULEMENT si la pièce l'exige (§12) ; zones à usiner après traitement identifiables |
+
+##12. Matières, traitements & hachures (connaissances métier)
+
+> **Règle d'or** : un champ **vide n'est jamais une anomalie** si la pièce n'a pas
+> besoin de ce traitement ; une valeur **incompatible avec la matière** l'est.
+> Aucun numéro de norme inventé ici → « norme à confirmer » si besoin.
+
+**Motif de hachures selon la matière** (vue en coupe) :
+- **Métaux ferreux / inox / alu / cuivreux** : hachures **parallèles à45°** fines.
+- **Plastiques (POM, PA, PEEK, PE, PTFE…)** : **croisillons (double45°) = motif
+  NORMAL et correct** — ne JAMAIS le signaler comme anomalie sur une pièce
+  en plastique.
+- Si le motif contredit clairement la matière indiquée → [secondaire] « motif à
+  revoir », jamais plus.
+
+**Matières ↔ traitements (compatibilité)** :
+
+| Matière | Traitements possibles | Incompatible (→ anomalie si présent) |
+|---|---|---|
+| **POM, PA, PEEK** (plastiques) | usinage seul, ébavurage ; éventuellement marquage | **trempe, cémentation, nitruration, zincage/anodisation, rectification après traitement** — un plastique ne se traite pas thermiquement ni par revêtement métallique |
+| **Acier / fonte** | trempe, revenu, rectification, cémentation, nitruration, zincage, phosphatage | — |
+| **Inox** | trempe (inox martensitique), rectification, passivation | traitements inadaptés au grade à confirmer |
+| **Aluminium** | traitements thermiques (T5/T6), anodisation, rectification | zincage sur alu |
+| **Laiton, bronze** | rectification, ébavurage | trempe classique d'acier |
+
+- **Champ traitement/finition vide sur le plan = NORMAL** (ex. pièce en POM
+  « brut d'usinage ») → jamais de finding.
+- Traitement listé mais **impossible pour la matière** (ex. « Trempe 60 HRC » ou
+  « Zingage blanc » sur POM) → **[BLOQUANT] incompatibilité matière/traitement**.
 
 ## Sources (vérifiées déc. 2026)
 

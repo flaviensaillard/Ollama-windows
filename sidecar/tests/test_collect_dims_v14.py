@@ -251,3 +251,31 @@ def test_detail_cotes_vides_noop_quand_cotes():
     report = {}
     A._detail_cotes_vides(report, [{"name": "F", "dims": [{"name": "D1"}]}], {})
     assert "erreurs_detail" not in report
+
+
+# ---------- v24 : réparation N-outils (noms concaténés) ----------
+def test_suggest_split_trois_outils():
+    from sw_agent import server
+    hint = server._suggest_split("read_guidanceaudit_drawinganalyze_view")
+    assert "read_guidance then audit_drawing then analyze_view" in hint
+
+
+def test_suggest_split_deux_outils():
+    from sw_agent import server
+    hint = server._suggest_split("read_guidanceaudit_drawing")
+    assert "read_guidance then audit_drawing" in hint
+
+
+def test_suggest_split_inconnu_total():
+    from sw_agent import server
+    assert server._suggest_split("toto") == ""
+
+
+# ---------- v24 : bible matières §12 ----------
+def test_bible_matieres():
+    from pathlib import Path
+    txt = (Path(__file__).parent.parent / "guidance" / "normes-dessin.md").read_text(encoding="utf-8")
+    assert "##12. Matières, traitements" in txt
+    assert "croisillons (double45°) = motif" in txt
+    assert "champ **vide n'est jamais une anomalie**" in txt
+    assert "Zingage" in txt and "POM" in txt

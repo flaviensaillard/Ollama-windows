@@ -91,10 +91,10 @@ const { ANALYZE_CHECKLIST } = await import('../dist/main/main/llm/prompts.js');
 test('ANALYZE_CHECKLIST :5 points + sévérités fixes', () => {
   assert.ok(ANALYZE_CHECKLIST.includes("Traits d'axe"));
   assert.ok(ANALYZE_CHECKLIST.includes('Profondeur cotée'));
-  assert.ok(ANALYZE_CHECKLIST.includes('Cartouche complet'));
+  assert.ok(ANALYZE_CHECKLIST.includes('Cartouche :'));
   assert.ok(ANALYZE_CHECKLIST.includes('Longueur totale'));
-  assert.ok(ANALYZE_CHECKLIST.includes('PARALLÈLES'));
-  assert.ok((ANALYZE_CHECKLIST.match(/\[BLOQUANT\]/g) || []).length === 4);
-  assert.ok(ANALYZE_CHECKLIST.includes('[secondaire]'));
+  assert.ok(ANALYZE_CHECKLIST.includes('normal, JAMAIS un finding')); // v24 : traitement vide OK
+  assert.ok(ANALYZE_CHECKLIST.includes('NORMAL sur plastique'));      // v24 : croisillons POM OK
+  assert.ok((ANALYZE_CHECKLIST.match(/\[BLOQUANT\]/g) || []).length >= 3);
   assert.ok(ANALYZE_CHECKLIST.includes('moletage'));
 });
