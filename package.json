@@ -3,6 +3,10 @@
   "productName": "Alice Solidworks assistante",
   "version": "0.2.134",
   "build": {
+    "files": [
+      "**/*",
+      "dist/**/*"
+    ],
     "icon": "assets/icon.ico",
     "win": {
       "icon": "assets/icon.ico"
