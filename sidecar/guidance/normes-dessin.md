@@ -57,6 +57,8 @@ appelé par une désignation — il n'est jamais déduit des hachures.
   **troisième angle** — le **symbole de projection** dans le cartouche indique
   le système AVANT toute lecture de disposition des vues.
 - Europe = premier angle historiquement ; lire le symbole, jamais supposer.
+- **Règle atelier** : les plans de cet atelier sont en **premier angle** (européen)
+  sauf symbole contraire explicite — ne jamais traiter la disposition en anomalie.
 - L'échelle du plan (ex. 2:1) s'applique au dessin, pas à la pièce.
 
 ---

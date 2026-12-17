@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
 from collections import Counter
 
 from sw_agent import typeinfo
@@ -235,7 +236,8 @@ def analyze(dims: list[dict], features: list[dict], model_kind: str = "part") ->
 # --------------------------------------------------------------------------- #
 
 def _collect_via_annotations(view, vname: str, dims: list[dict],
-                             plan_texts: list[str], want_notes: bool = True) -> None:
+                             plan_texts: list[str], want_notes: bool = True,
+                             want_dims: bool = True) -> None:
     """Repli v16 : certaines vues (PyIDispatch nu) n'exposent ni GetDisplayDimensions
     ni GetNotes — on traverse les annotations (GetFirstAnnotation2 / GetNext2), la
     même API que la macro utilisateur qui fonctionne sur ces objets. Lève si la
@@ -254,7 +256,20 @@ def _collect_via_annotations(view, vname: str, dims: list[dict],
             if spec is None:
                 ann = sw_get(ann, "GetNext2")
                 continue
-            if atype in (1, -1):   # 1 = swAnnotationType_Dimension
+            # v25 : notes sur TOUS les types (le gate atype==2 ratait des notes ;
+            # le préfixe [vue] garde la provenance → détection de redondance
+            # « même appel sur deux vues » possible).
+            if want_notes and len(plan_texts) < 80:
+                try:
+                    typeinfo.flag_methods(spec, "INote")
+                    tx = str(sw_get(spec, "GetText") or "")
+                    if tx.strip():
+                        item = f"[{vname}] {tx}"
+                        if item not in plan_texts:
+                            plan_texts.append(item)
+                except Exception:  # noqa: BLE001 — pas une note
+                    pass
+            if want_dims and atype in (1, -1):   # 1 = swAnnotationType_Dimension
                 typeinfo.flag_methods(spec, "IDisplayDimension")
                 try:
                     dim = sw_get(spec, "GetDimension2", 0) or sw_get(spec, "GetDimension")
@@ -281,14 +296,6 @@ def _collect_via_annotations(view, vname: str, dims: list[dict],
                             pos = None
                         dims.append({"name": name, "view": vname, "value_m": value,
                                      "pos": pos, "reference": reference})
-            if want_notes and atype in (2, -1) and len(plan_texts) < 80:
-                typeinfo.flag_methods(spec, "INote")
-                try:
-                    tx = str(sw_get(spec, "GetText") or "")
-                    if tx.strip() and tx not in plan_texts:
-                        plan_texts.append(tx)
-                except Exception:  # noqa: BLE001
-                    pass
         except Exception:  # noqa: BLE001 — annotation illisible : on enchaîne
             pass
         try:
@@ -348,7 +355,9 @@ def _scan_views(sheets, dims: list[dict], plan_texts: list[str]) -> tuple[int, i
                         typeinfo.flag_methods(nt, "INote")
                         tx = str(sw_get(nt, "GetText") or "")
                         if tx.strip():
-                            plan_texts.append(tx)
+                            item = f"[{vname}] {tx}"
+                            if item not in plan_texts:
+                                plan_texts.append(item)
                     notes_collected = True
                 except Exception:  # noqa: BLE001
                     pass
@@ -584,6 +593,68 @@ def _params_from_equations(model) -> list[dict]:
     return out
 
 
+def _matiere_from_model(ref) -> str | None:
+    """v25 : matière STRUCTURELLE depuis la pièce référencée — le champ image du
+    cartouche était lu « vide » à tort (flash-lite) alors que le plan porte POM C."""
+    if ref is None:
+        return None
+    try:
+        v = sw_get(ref, "Material")
+        if isinstance(v, str) and v.strip() and not v.strip().startswith("<"):
+            return v.strip()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        ext = sw_get(ref, "Extension")
+        cpm = sw_get(ext, "CustomPropertyManager", "") if ext is not None else None
+        if cpm is not None:
+            for nm in ("Material", "Matière", "Matiere"):
+                try:
+                    r = cpm.Get3(nm, False, "", "")
+                    if isinstance(r, tuple):
+                        vals = [x for x in r if isinstance(x, str) and x.strip()
+                                and not x.strip().startswith("<")]
+                        if vals:
+                            return vals[0].strip()
+                    elif isinstance(r, str) and r.strip():
+                        return r.strip()
+                except Exception:  # noqa: BLE001
+                    continue
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+_THREAD_RE = re.compile(r"M\s?\d+(?:[.,]\d+)?(?:\s?[x×*]\s?\d+(?:[.,]\d+)?)?", re.I)
+
+
+def _redondance_appels(plan_texts: list[str]) -> list[dict]:
+    """v25 : même appel de filetage (ex. M5x0,8) noté sur ≥2 vues distinctes =
+    surcotation (ISO129-1 §1 : une seule cote par taille fonctionnelle).
+    plan_texts = entrées « [vue] texte » (provenance préservée v25)."""
+    seen: dict[str, set[str]] = {}
+    for item in plan_texts:
+        if "] " not in item:
+            continue
+        view, _, tx = item.partition("] ")
+        view = view.lstrip("[")
+        for m in _THREAD_RE.findall(tx):
+            key = m.replace(",", ".").replace("×", "x").replace("*", "x")
+            key = re.sub(r"\s+", "", key).lower()
+            seen.setdefault(key, set()).add(view)
+    out: list[dict] = []
+    for key, vues in sorted(seen.items()):
+        if len(vues) >= 2:
+            out.append({
+                "type": "redondance_appel",
+                "cote": key.upper(),
+                "vues": sorted(vues),
+                "explication": (f"appel « {key.upper()} » répété sur {len(vues)} vues — "
+                                "surcotation : une seule occurrence pilote (ISO129-1 §1)"),
+            })
+    return out
+
+
 def _collect_features(model) -> tuple[list[dict], int, dict]:
     """Features du modèle + leurs cotes (FullName) — pur COM, erreurs comptées.
     v21 : stats dd = combien de features ont rendu GetFirstDisplayDimension."""
@@ -718,10 +789,18 @@ def audit_drawing(ctx: Context, path: str = ""):
             raise SWError("le document cible n'est pas un plan (.slddrw)")
         typeinfo.flag_methods(model, "IDrawingDoc")
         dims, n_views, dim_errors, dim_details, plan_texts, source_vues = _collect_dims(model)
+        # v25 : notes au niveau DOCUMENT — le cartouche vit dans le format de
+        # feuille (hors vues) : la traverse par vue ne le voyait jamais.
+        try:
+            _collect_via_annotations(model, "(feuille)", dims, plan_texts,
+                                     want_notes=True, want_dims=False)
+        except Exception:  # noqa: BLE001
+            pass
 
         # modèle référencé (pour les cotes manquantes) — analyse UNIQUEMENT si pièce
         ref_model = None
         ref_path = None
+        report_matiere: str | None = None
         views = sw_get(model, "GetViews") or ()
         for sheet in views:
             if sheet is None:
@@ -820,6 +899,9 @@ def audit_drawing(ctx: Context, path: str = ""):
             model_kind = {1: "part", 2: "assembly"}.get(mtype, "unknown")
             feat_stats: dict = {}
             if model_kind == "part":
+                mat = _matiere_from_model(ref_model)
+                if mat:
+                    report_matiere = mat
                 features, feat_errors, feat_stats = _collect_features(ref_model)
                 # v21 : zéro cote affichée sur153 features → repli EquationMgr
                 if features and not any(f.get("dims") for f in features):
@@ -833,6 +915,10 @@ def audit_drawing(ctx: Context, path: str = ""):
                         }]
 
         report = analyze(dims, features, model_kind=model_kind)
+        if report_matiere:
+            report["infos"]["matiere_modele"] = report_matiere
+        for red in _redondance_appels(plan_texts):
+            report["surcotation"].append(red)
         report["drawing"] = path or str(sw_get(model, "GetPathName") or "(non enregistré)")
         report["vues"] = n_views
         report["erreurs_extraction"] = dim_errors + feat_errors
@@ -872,7 +958,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v24"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v25"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

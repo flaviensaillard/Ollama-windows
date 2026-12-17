@@ -279,3 +279,40 @@ def test_bible_matieres():
     assert "croisillons (double45°) = motif" in txt
     assert "champ **vide n'est jamais une anomalie**" in txt
     assert "Zingage" in txt and "POM" in txt
+
+
+# ---------- v25 : matière structurelle + redondance d'appels ----------
+def test_matiere_from_model_propriete():
+    ref = type("M", (), {"Material": "POM C"})()
+    assert A._matiere_from_model(ref) == "POM C"
+
+
+def test_matiere_from_model_absente():
+    class M:
+        pass
+    assert A._matiere_from_model(M()) is None
+    assert A._matiere_from_model(None) is None
+
+
+def test_redondance_appels_deux_vues():
+    texts = [
+        "[Vue de mise en plan2] M5x0.8",
+        "[Vue en coupe A-A] M5x0.8",
+        "[Vue de mise en plan4] Ø5.5",
+    ]
+    reds = A._redondance_appels(texts)
+    assert len(reds) == 1
+    assert reds[0]["type"] == "redondance_appel"
+    assert reds[0]["cote"] == "M5X0.8"
+    assert len(reds[0]["vues"]) == 2
+
+
+def test_redondance_appels_une_vue_seule():
+    texts = ["[Vue1] M5x0.8", "[Vue1] M5x0.8"]
+    assert A._redondance_appels(texts) == []
+
+
+def test_redondance_virgule_et_multiplication_equivalentes():
+    texts = ["[Vue1] M5×0,8", "[Vue2] M5x0.8"]
+    reds = A._redondance_appels(texts)
+    assert len(reds) == 1 and reds[0]["cote"] == "M5X0.8"

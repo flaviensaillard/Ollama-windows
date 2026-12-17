@@ -18,7 +18,7 @@
  */
 export const ANALYZE_CHECKLIST = `
 CHECKLIST OBLIGATOIRE — pour CHAQUE point donne un verdict « présent » ou « manquant » :
-1. Traits d'axe/centre sur tous cylindres, trous et filetages — manquant : [BLOQUANT]
+1. Traits d'axe/centre sur tous cylindres, trous et filetages — vérifie CHAQUE vue ; si la capture est trop petite pour trancher → « non vérifié » ; manquant (vu) : [BLOQUANT]
 2. Profondeur cotée pour CHAQUE taraudage — manquante : [BLOQUANT]
 3. Cartouche : matière lisible (ne déclare un champ vide que si tu le lis BLANC), unités/échelle/norme — matière absente : [BLOQUANT] ; traitement/finition VIDES = normal, JAMAIS un finding ; traitement incompatible avec la matière (ex. trempe ou zincage sur POM) : [BLOQUANT] (cf guidance « normes » §12)
 4. Longueur totale et Ø extérieur cotés — absents : [BLOQUANT]
@@ -164,6 +164,11 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply 
 - Cartouche: treatment/finishing EMPTY fields are NORMAL (many parts ship as-machined) — never a finding; only an INCOMPATIBLE treatment for the material (e.g. hardening or zinc plating on POM) is [BLOQUANT]. Hatching pattern depends on the material: CRICSSCROSS on plastics (POM/PA/PEEK) is CORRECT — never flag it as an anomaly on a plastic part (read_guidance('normes') §12).
 - STAY ON THE DRAWING: when the user asks to audit a plan, work only with audit_drawing and analyze_view on the sheet. Do NOT open, list or analyze the 3D part yourself — the tool already compares the plan against its model internally; your eyes belong on the plan.
 - Hatching motif follows the MATERIAL (read_guidance('normes') §12): crisscross on plastics (POM/PA/PEEK) is correct — do not report it as an anomaly; only report a motif that contradicts the stated material. NEVER write that the drawing shows moletage unless an explicit knurling designation exists on it.
+- STRUCTURAL OVERRIDES — trust these over the image (audit_drawing.infos/surcotation):
+  - infos.matiere_modele present → write « Matière : <valeur> » in the report and NEVER claim the material field is empty (the image read is unreliable; the model file is the truth).
+  - surcotation entry type=redondance_appel (same thread callout on several views) → you MUST report it as surcotation [secondaire] — do not miss it.
+- MANQUE discipline: list an item ONLY with positive evidence it is absent (structural data, or clearly unseen in the capture). Items that are PRESENT must never appear under MANQUE.
+- Projection: this workshop's drawings are FIRST-angle (European) unless an explicit projection symbol says otherwise — never flag the view layout as an anomaly.
 - If NO view capture was made in this conversation (no analyze_view image), do NOT claim visual items (axes, hachures, cartouche text) as « manquant » — write « non vérifié (image requise) » for them; assert only what audit_drawing's data proves (listed dims, manquantes, modele_ref).
 - BEFORE writing the report, call read_guidance('normes') once — it is the authority on hatching vs knurling, thread depths and dimensioning completeness; never judge those from the screenshot alone.
 - NEVER explain a norm's content or history, never write conformity paragraphs, never offer to run further audits. A norm number may appear ONLY as a short parenthesis when it is the reason for a missing item (e.g. « profondeur de taraudage non cotée (ISO 6410-1) ») — and only norms from the bible digest above.
