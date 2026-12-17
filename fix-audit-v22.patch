@@ -1,0 +1,131 @@
+From 08144ac68490dfc157a2ca393cbe4360ae505530 Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 08:48:06 +0000
+Subject: [PATCH] =?UTF-8?q?fix(audit):=20v22=20=E2=80=94=20KeyError=20erre?=
+ =?UTF-8?q?urs=5Fdetail=20+=20probe=20segments=20dans=20=5Fstate?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run v21 : [TOOL_FAILED] 'erreurs_detail' — analyze() ne crée la clé QUE si
+l'extraction a des erreurs ; extraction propre → report[...].append → KeyError.
+(run v20 passait car la clé existait ce jour-là → flaky.) Fix = helper
+_detail_cotes_vides avec setdefault, testable.
+
+Aussi : _state.editing_sketch ( présent sur TOUS les résultats via
+bridge.doc_state) utilisait le raw ActiveSketch → faux positif « true » sur
+plan. Désormais sonde segments : sur plan sans segments → false +
+detail segments=0/CDispatch ; sur pièce la valeur brute est gardée si la
+sonde échoue.
+
+Observé bon sur ce run (hors crash) : « hachures en croisillons (ISO128)
+[secondaire] » SANS le mot moletage, « Prêt ? NON » + bloquants justes.
+
+Gates : pytest111/111, TC0, npm212/0.
+---
+ sidecar/sw_agent/bridge.py             | 14 +++++++++++++
+ sidecar/sw_agent/tools/audit.py        | 29 +++++++++++++++++++-------
+ sidecar/tests/test_collect_dims_v14.py | 15 +++++++++++++
+ 3 files changed, 51 insertions(+), 7 deletions(-)
+
+diff --git a/sidecar/sw_agent/bridge.py b/sidecar/sw_agent/bridge.py
+index 5fe4bab..69edfac 100644
+--- a/sidecar/sw_agent/bridge.py
++++ b/sidecar/sw_agent/bridge.py
+@@ -472,6 +472,20 @@ class Context:
+         try:
+             act = self.sketch_mgr.ActiveSketch
+             state["editing_sketch"] = act is not None
++            # v22 : sur un PLAN, ActiveSketch rend un objet sans segments
++            # (faux positif — runs v19-v21) : on ne déclare une édition que si
++            # des segments existent. Sur pièce, garde la valeur brute si la
++            # sonde échoue (comportement prudent).
++            if state["editing_sketch"]:
++                try:
++                    segs = act.GetSketchSegments()
++                    n = len(segs) if segs is not None else 0
++                    state["editing_sketch"] = n > 0
++                    state["editing_sketch_detail"] = f"segments={n}"
++                except Exception:  # noqa: BLE001
++                    if state.get("type") == "drawing":
++                        state["editing_sketch"] = False
++                    state["editing_sketch_detail"] = type(act).__name__
+         except Exception:  # noqa: BLE001
+             pass
+         lf = self.scratch.get("last_feature")
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index c14b456..9f9ef94 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -417,6 +417,26 @@ def _lecture_bloquee(infos: dict) -> bool:
+     return n == 0 or (n > 0 and refs == n)
+ 
+ 
++def _detail_cotes_vides(report: dict, features: list, feat_stats: dict) -> None:
++    """v22 : ajout SÛR du détail « 0 cotes lues ».
++
++    analyze() ne crée `erreurs_detail` QUE si l'extraction a livré des erreurs ;
++    extraction propre → clé absente → le `report[...].append` direct levait
++    KeyError 'erreurs_detail' (run v21 — TOOL_FAILED). setdefault corrige."""
++    if not features:
++        return
++    if any(f.get("dims") for f in features):
++        return
++    details = report.setdefault("erreurs_detail", [])
++    if len(details) >= 6:
++        return
++    details.append(
++        f"cotes modèle :0/{len(features)} lues — GetFirstDisplayDimension "
++        f"vide (sonde dd: {feat_stats}) — repli EquationMgr "
++        f"{'actif' if any(f.get('type') == 'equations' for f in features) else 'sans effet'}"
++    )
++
++
+ def conseil_croquis(infos: dict, editing: bool) -> str:
+     """v20 : avertissement honnête quand l'audit est PARTIEL.
+ 
+@@ -842,16 +862,11 @@ def audit_drawing(ctx: Context, path: str = ""):
+         if feat_stats:
+             report["infos"]["sonde_dd"] = (f"lues={feat_stats.get('dd_lues', 0)} "
+                                            f"vides={feat_stats.get('dd_none', 0)}")
+-        if features and avec_cotes == 0 and len(report.get("erreurs_detail", [])) < 6:
+-            report["erreurs_detail"].append(
+-                f"cotes modèle :0/{len(features)} lues — GetFirstDisplayDimension "
+-                f"vide (sonde dd: {feat_stats}) — repli EquationMgr "
+-                f"{'actif' if any(f['type'] == 'equations' for f in features) else 'sans effet'}"
+-            )
++        _detail_cotes_vides(report, features, feat_stats)
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v21"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v22"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index 27c7cea..7990e36 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -236,3 +236,18 @@ def test_reparation_nom_corrompu():
+         assert "read_guidance" in hint and "audit_drawing" in hint
+     except ImportError:
+         pass
++
++
++# ---------- v22 : détail «0 cotes » sans KeyError (run v21) ----------
++def test_detail_cotes_vides_sans_cle():
++    report = {"infos": {}}          # extraction propre → clé absente
++    feats = [{"name": "F", "type": "Boss", "dims": []}]
++    A._detail_cotes_vides(report, feats, {"dd_none": 1, "dd_lues": 0})
++    assert len(report["erreurs_detail"]) == 1
++    assert "EquationMgr" in report["erreurs_detail"][0]
++
++
++def test_detail_cotes_vides_noop_quand_cotes():
++    report = {}
++    A._detail_cotes_vides(report, [{"name": "F", "dims": [{"name": "D1"}]}], {})
++    assert "erreurs_detail" not in report
+-- 
+2.39.5
+

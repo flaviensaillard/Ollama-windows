@@ -155,6 +155,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v21.patch
 
+      - name: fix-audit-v22 (KeyError erreurs_detail + probe _state)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v22.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
