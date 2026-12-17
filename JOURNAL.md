@@ -17,6 +17,27 @@
 
 ## Journal
 
+### 2026-12-15 — v40 : LA RACINE (Dim manquant sous Option Explicit) + run v39 =6/6
+
+- **Run v39 = la barre** (« commence à être pas mal ») :6 points justes —
+  axes plan1 ✓ + coupe A-A bloquante, profondeur taraudage, longueur+Ø,
+  échelle2:1+A3+ISO+matière à confirmer, hachures, redondance M5 ; ordre
+  respecté (consigne → audit → captures → synthèse), `etape_suivante` honoré.
+- **RACINE de « cartouche à compléter » trouvée** (via `vbs_diag` : python
+  doc=2 noms lus, `dbg` = **seulement les lignes arr**, zéro PROP) :
+  **`Option Explicit` actif + `t_nm`/`t_snm`/`vscl` jamais `Dim`és**
+  (introduits v35/v36) → **chaque statement touchant `t_nm` ignoré en
+  silence** (variable non déclarée sous `On Error Resume Next`) → **zéro
+  Get3 exécuté depuis v35** → tous les `« champs vides »` n'étaient QUE ça.
+- **v40 = les3 `Dim`** + test garde-fou `test_v40_option_explicit_tout_dim`
+  (toute variable du template doit être Dim'ée). Swap/count/protocole étaient
+  justes — il manquait une déclaration.
+- pytest **131/131**, npm221, tsc0, build ✓ · millwright `9034b1c` ·
+  root `5cbb10b` · étape44 · patch81 L · **build `50177204500` → success**.
+- À voir au prochain run : `PROP|<nom>|<valeur>` RÉELLES dans
+  `vbs_diag.brut` (matière enfin lue si la valeur existe — sinon toujours
+  « à confirmer », jamais « vide »).
+
 ### 2026-12-15 — v39 : PROTOCOLE d'audit imposé + noms python comptés
 
 - **Run v38 analysé** : `infos.vbs_diag` visible ✓ — révèle
