@@ -695,6 +695,84 @@ If cfgName <> "" Then
   End If
 End If
 Err.Clear
+' --- proprietes de la PIECE (Matériau vit en configuration de la piece ;
+'     le scan ci-dessus ne voit que le dessin) ---
+Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC
+partPath = "{partpath}"
+openedPart = False
+Set partDoc = Nothing
+If partPath <> "" Then
+  Err.Clear
+  Set partDoc = sw.GetOpenDocumentByName(partPath)
+  Err.Clear
+  If partDoc Is Nothing Then
+    Err.Clear
+    Set partDoc = sw.OpenDoc(partPath, 1)
+    If Err.Number = 0 Then openedPart = True
+    Err.Clear
+  End If
+  If Not partDoc Is Nothing Then
+    Err.Clear
+    Set cpmP = partDoc.Extension.CustomPropertyManager("")
+    namesP = cpmP.GetNames
+    If Err.Number = 0 Then
+      If Not IsEmpty(namesP) Then
+        For i = LBound(namesP) To UBound(namesP)
+          Err.Clear
+          nm = namesP(i)
+          res = ""
+          cpmP.Get3 nm, False, raw, res
+          If Err.Number = 0 Then
+            out.WriteLine "PROP|" & nm & "|" & res
+          Else
+            out.WriteLine "PROP|" & nm & "|"
+          End If
+          Err.Clear
+        Next
+      End If
+    End If
+    Err.Clear
+    cfgP = ""
+    Set acP = Nothing
+    Err.Clear
+    Set acP = partDoc.ConfigurationManager.ActiveConfiguration
+    If Err.Number = 0 Then cfgP = acP.Name
+    Err.Clear
+    If cfgP <> "" Then
+      Set cpmPC = partDoc.Extension.CustomPropertyManager(cfgP)
+      If Err.Number = 0 Then
+        If Not cpmPC Is Nothing Then
+          namesPC = cpmPC.GetNames
+          If Err.Number = 0 Then
+            If Not IsEmpty(namesPC) Then
+              For i = LBound(namesPC) To UBound(namesPC)
+                Err.Clear
+                nm = namesPC(i)
+                res = ""
+                cpmPC.Get3 nm, False, raw, res
+                If Err.Number = 0 Then
+                  out.WriteLine "PROP|" & nm & "|" & res
+                Else
+                  out.WriteLine "PROP|" & nm & "|"
+                End If
+                Err.Clear
+              Next
+            End If
+          End If
+        End If
+      End If
+    End If
+    Err.Clear
+    If openedPart Then
+      Err.Clear
+      drawTitle = m.GetTitle
+      If InStrRev(drawTitle, ".") > 1 Then drawTitle = Left(drawTitle, InStrRev(drawTitle, ".") - 1)
+      sw.ActivateDoc drawTitle
+      Err.Clear
+    End If
+  End If
+End If
+Err.Clear
 ' --- annotations du document ---
 Call WalkAnns(m, "(doc)", out)
 ' --- vues : notes, annotations, textes de cotes ---
@@ -799,8 +877,11 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         d = tempfile.mkdtemp(prefix="swdiag_")
         vbs = os.path.join(d, "diag.vbs")
         out = os.path.join(d, "out.txt")
+        part_vbs = str(ref_diag.get("chemin") or "").replace("\\", "\\\\").replace('"', '""')
         with open(vbs, "w", encoding="utf-8") as fh:
-            fh.write(_VBS_DIAG.replace("{path}", out.replace("\\", "\\\\")))
+            fh.write(_VBS_DIAG
+                     .replace("{partpath}", part_vbs)
+                     .replace("{path}", out.replace("\\", "\\\\")))
         proc = subprocess.run(
             ["cscript", "//NoLogo", "//B", vbs],
             capture_output=True, timeout=20,
@@ -1299,6 +1380,10 @@ def audit_drawing(ctx: Context, path: str = ""):
         vbs_summary = _vbs_enrich(plan_texts, ref_diag)
         if vbs_summary and ref_diag.get("matiere_plan") and not report_matiere:
             report_matiere = str(ref_diag["matiere_plan"])
+            # v32 : la valeur lue remplace le diagnostic « non lue (…) » —
+            # sinon la règle prompt sur modele_ref.matiere impose encore
+            # « à confirmer » malgré matiere_modele présent.
+            ref_diag["matiere"] = report_matiere
 
         report = analyze(dims, features, model_kind=model_kind)
         if not report_matiere:
@@ -1310,6 +1395,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                     ref_diag["matiere"] = f"{mat_txt} (lu dans les textes du plan)"
         if not report_matiere and isinstance(ref_diag, dict) and ref_diag.get("matiere_plan"):
             report_matiere = str(ref_diag["matiere_plan"])
+            ref_diag["matiere"] = report_matiere
         if isinstance(ref_diag, dict) and ref_diag.get("symboles"):
             report["infos"]["symboles_cotes"] = ref_diag["symboles"]
         if isinstance(ref_diag, dict) and ref_diag.get("ann_types"):
@@ -1374,7 +1460,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v31"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v32"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

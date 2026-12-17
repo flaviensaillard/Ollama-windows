@@ -372,6 +372,20 @@ def test_matiere_getnames_tuple():
     assert "Matériau" in diag
 
 
+# ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
+
+def test_v32_vbs_scanne_la_piece():
+    """Get3 python = DISP_E_TYPEMISMATCH (out-params ByRef en dispatch
+    dynamique — les mocks v25+ le masquaient) : le VBS est le canal qui
+    fonctionne, il doit aller chercher Matériau sur la pièce (config active)."""
+    assert "{partpath}" in A._VBS_DIAG
+    assert "GetOpenDocumentByName" in A._VBS_DIAG
+    assert "partDoc.ConfigurationManager.ActiveConfiguration" in A._VBS_DIAG
+    import inspect
+    src = inspect.getsource(A._vbs_enrich)
+    assert '{partpath}' in src and 'chemin' in src
+
+
 # ---------- v31 : Matériau en propriété DE CONFIGURATION ----------
 
 def test_matiere_config_scope():

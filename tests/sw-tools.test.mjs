@@ -107,3 +107,10 @@ test('v31 identité Alice + nommage des vues', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('je suis Alice, ton assistante IA Solidworks'), 'intro FR');
   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });
+
+// v32 : la redondance de filetage est vision-only — énumération obligatoire
+test('v32 auto-contrôle redondance : énumérer les désignations vue par vue', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('REDUNDANCY SELF-CHECK'), 'règle présente');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('VISION-ONLY'), 'canal assumé');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('naming BOTH views'), 'exiger les 2 vues');
+});
