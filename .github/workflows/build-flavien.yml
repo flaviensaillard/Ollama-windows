@@ -218,6 +218,11 @@ jobs:
         shell: bash
         run: git apply ../patches/fix-audit-v34.patch
 
+      - name: Étape39 (v35) — apply fix-audit-v35.patch
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../patches/fix-audit-v35.patch
+
       - name: Logo Alice (icône + logo sidebar)
         run: |
           cp "Logo application.png" millwright-src/src/renderer/assets/logo.png
