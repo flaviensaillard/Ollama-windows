@@ -17,6 +17,31 @@
 
 ## Journal
 
+### 2026-12-15 — v43 : sondes sys + « les DEUX captures » (run v42 analysé)
+
+- **Run v42** : `SW-Matériau` n'a **RIEN émis** (v42 = muet en cas d'échec,
+  impossible à diagnostiquer) + **régression image** : le modèle déclare les
+  axes de la coupe A-A « présents » alors qu'il n'a fait **QU'UNE capture**
+  (plan1) — héritage/hallucination, faux vs vérité terrain (coupe A-A sans
+  axes). Matière : toujours bannière + réponse mixte [BLOQUANT]/[secondaire].
+- **v43 = sonder avant de conclure** :
+  1. **DBG à CHAQUE tentative sys** (`DBG|sys|p3|SW-Matériau|e<n>|l<len>` =
+     err≠0 → nom faux ; err=0 len=0 → valeur vide) + **repli Get2** ;
+  2. **compteur de valeurs Get3** des props custom (`DBG|piece|vals=n/N`) :
+     sépare « props réellement vides » de « Get3 ne rend pas de valeur » ;
+  3. **compteur de textes** (`txt 3notes/12dd/45ann` dans vbs_diag) : prouver
+     si les textes du cartouche sont collectés (repli « matière dans les
+     textes » ne prouve rien à0 note) ;
+  4. **dbg cap4 → 14** (les4 emplacements étaient saturés) ;
+  5. **etape_suivante : les DEUX captures obligatoires** + « un verdict
+     'présent' exige la capture de CETTE vue — jamais d'héritage ».
+- Tests `test_v43_sondes_sys_et_deux_captures` → pytest **134/134**,
+  npm **222/222**, tsc0, build ✓.
+- millwright `2f79304` (47 commits) · root `e50f69c` · étape47 · patch213 L ·
+  **build `50187352670` → success**.
+- Prochain run : le `dbg` dira POURQUOI SW-Matériau se tait (nom vs valeur)
+  → correction ciblée v44.
+
 ### 2026-12-15 — v42 : le matériau de l'ARBRE (idée utilisateur) + run v41 analysé
 
 - **Run v41** : protocole ✓ (guidance → audit →2 captures → synthèse),
