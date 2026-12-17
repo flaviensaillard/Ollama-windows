@@ -1,5 +1,5 @@
 appId: com.flaviensaillard.assistant-solidworks
-productName: Assistant Solidworks Flavien
+productName: Alice Solidworks assistante
 copyright: Copyright © 2026 Flavien
 
 directories:
@@ -57,9 +57,9 @@ nsis:
   runAfterFinish: true
   createDesktopShortcut: always
   createStartMenuShortcut: true
-  shortcutName: Assistant Solidworks Flavien
+  shortcutName: Alice Solidworks assistante
   artifactName: '${productName}-Setup-${version}-${arch}.${ext}'
-  uninstallDisplayName: Assistant Solidworks Flavien
+  uninstallDisplayName: Alice Solidworks assistante
   # our own uninstaller asks before touching settings / history (see installer.nsh);
   # electron-builder's flag would delete them unconditionally
   deleteAppDataOnUninstall: false
