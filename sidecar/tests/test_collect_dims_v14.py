@@ -236,3 +236,18 @@ def test_reparation_nom_corrompu():
         assert "read_guidance" in hint and "audit_drawing" in hint
     except ImportError:
         pass
+
+
+# ---------- v22 : détail «0 cotes » sans KeyError (run v21) ----------
+def test_detail_cotes_vides_sans_cle():
+    report = {"infos": {}}          # extraction propre → clé absente
+    feats = [{"name": "F", "type": "Boss", "dims": []}]
+    A._detail_cotes_vides(report, feats, {"dd_none": 1, "dd_lues": 0})
+    assert len(report["erreurs_detail"]) == 1
+    assert "EquationMgr" in report["erreurs_detail"][0]
+
+
+def test_detail_cotes_vides_noop_quand_cotes():
+    report = {}
+    A._detail_cotes_vides(report, [{"name": "F", "dims": [{"name": "D1"}]}], {})
+    assert "erreurs_detail" not in report

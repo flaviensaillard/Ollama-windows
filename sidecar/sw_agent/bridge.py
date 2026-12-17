@@ -472,6 +472,20 @@ class Context:
         try:
             act = self.sketch_mgr.ActiveSketch
             state["editing_sketch"] = act is not None
+            # v22 : sur un PLAN, ActiveSketch rend un objet sans segments
+            # (faux positif — runs v19-v21) : on ne déclare une édition que si
+            # des segments existent. Sur pièce, garde la valeur brute si la
+            # sonde échoue (comportement prudent).
+            if state["editing_sketch"]:
+                try:
+                    segs = act.GetSketchSegments()
+                    n = len(segs) if segs is not None else 0
+                    state["editing_sketch"] = n > 0
+                    state["editing_sketch_detail"] = f"segments={n}"
+                except Exception:  # noqa: BLE001
+                    if state.get("type") == "drawing":
+                        state["editing_sketch"] = False
+                    state["editing_sketch_detail"] = type(act).__name__
         except Exception:  # noqa: BLE001
             pass
         lf = self.scratch.get("last_feature")

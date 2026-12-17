@@ -417,6 +417,26 @@ def _lecture_bloquee(infos: dict) -> bool:
     return n == 0 or (n > 0 and refs == n)
 
 
+def _detail_cotes_vides(report: dict, features: list, feat_stats: dict) -> None:
+    """v22 : ajout SÛR du détail « 0 cotes lues ».
+
+    analyze() ne crée `erreurs_detail` QUE si l'extraction a livré des erreurs ;
+    extraction propre → clé absente → le `report[...].append` direct levait
+    KeyError 'erreurs_detail' (run v21 — TOOL_FAILED). setdefault corrige."""
+    if not features:
+        return
+    if any(f.get("dims") for f in features):
+        return
+    details = report.setdefault("erreurs_detail", [])
+    if len(details) >= 6:
+        return
+    details.append(
+        f"cotes modèle :0/{len(features)} lues — GetFirstDisplayDimension "
+        f"vide (sonde dd: {feat_stats}) — repli EquationMgr "
+        f"{'actif' if any(f.get('type') == 'equations' for f in features) else 'sans effet'}"
+    )
+
+
 def conseil_croquis(infos: dict, editing: bool) -> str:
     """v20 : avertissement honnête quand l'audit est PARTIEL.
 
@@ -842,16 +862,11 @@ def audit_drawing(ctx: Context, path: str = ""):
         if feat_stats:
             report["infos"]["sonde_dd"] = (f"lues={feat_stats.get('dd_lues', 0)} "
                                            f"vides={feat_stats.get('dd_none', 0)}")
-        if features and avec_cotes == 0 and len(report.get("erreurs_detail", [])) < 6:
-            report["erreurs_detail"].append(
-                f"cotes modèle :0/{len(features)} lues — GetFirstDisplayDimension "
-                f"vide (sonde dd: {feat_stats}) — repli EquationMgr "
-                f"{'actif' if any(f['type'] == 'equations' for f in features) else 'sans effet'}"
-            )
+        _detail_cotes_vides(report, features, feat_stats)
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v21"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v22"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:
