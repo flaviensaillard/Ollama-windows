@@ -647,7 +647,7 @@ If m Is Nothing Then
 End If
 On Error Resume Next
 ' --- propriétés custom du document (cartouche = props du .slddrw) ---
-Dim cpm, names, i, nm, raw, res
+Dim cpm, names, i, nm, raw, res, t_nm
 Err.Clear
 Set cpm = m.Extension.CustomPropertyManager("")
 names = cpm.GetNames
@@ -675,7 +675,7 @@ If Err.Number = 0 Then
 End If
 Err.Clear
 ' --- proprietes des FEUILLES (certains cartouches y vivent, Treatment !) ---
-Dim sNames, si, cpmS, namesS, snm, sraw, sres
+Dim sNames, si, cpmS, namesS, snm, sraw, sres, t_snm
 Err.Clear
 sNames = m.GetSheetNames
 If Err.Number = 0 Then
@@ -875,7 +875,7 @@ End If
 out.WriteLine "END|ok"
 out.Close
 Sub WalkView(v, out)
-  Dim vname, notes, j, nt, dds, k, dd, txt
+  Dim vname, notes, j, nt, dds, k, dd, txt, vscl
   Err.Clear
   vname = v.Name
   Err.Clear
@@ -1782,7 +1782,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                 report["infos"]["unites"] = _un.get(u, str(u))
         except Exception:  # noqa: BLE001
             pass
-        report["build"] = "audit-v39"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v40"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

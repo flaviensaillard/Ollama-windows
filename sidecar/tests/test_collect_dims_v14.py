@@ -446,7 +446,7 @@ def test_v35_get3_temp_et_echantillon():
     assert 'ref_diag["vbs_brut"]' in src and 'ref_diag["vbs_dbg"]' in src
     assert 'det.insert(0, "VBS brut' in src         # preuves en tête
     assert "PRIME sur bible §2" in src              # matière jamais BLOQUANT (API)
-    assert 'audit-v39' in src
+    assert 'audit-v40' in src
     assert 'report["infos"]["vbs_diag"]' in src      # preuves dans infos (visible)
     assert 'etape_suivante' in src                   # protocole outil → synthèse
     assert '"noms(" + ",".join(_cnt)' in src         # comptes noms python visibles
@@ -457,6 +457,27 @@ def test_v35_get3_temp_et_echantillon():
     assert A._vbs_arr(['a', 'b"c']) == 'Array("a", "b""c")'
     assert A._vbs_arr([]) == "Array()"
     assert "pièce" in A._vbs_arr(["pièce"])         # cp1252 gère l'accent
+
+
+# ---------- v40 : Option Explicit — tout Dim (la racine des0 props) ----------
+
+def test_v40_option_explicit_tout_dim():
+    """Option Explicit + t_nm/t_snm/vscl jamais Dimés (v35/v36) = chaque
+    statement touchant t_nm ignoré silencieusement →0 Get3,0 PROP,0 dbg
+    élément — la racine observée depuis v35. Toutes les vars du template
+    doivent être déclarées."""
+    import re
+    src = A._VBS_DIAG
+    assert "Option Explicit" in src
+    # variables introduites par les patches v35/v36 — doivent être Dim'ées
+    for var in ("t_nm", "t_snm", "vscl"):
+        assert re.search(rf"\bDim\b[^\n]*\b{var}\b", src), f"{var} non Dimé"
+    # tous les identifiants assignés dans le template sont Dim'és (échantillon
+    # des blocs props/vues)
+    for var in ("names", "namesS", "namesCfg", "namesP", "namesPC",
+                "sNames", "nP", "drawTitle", "openedPart"):
+        assert re.search(rf"\bDim\b[^\n]*\b{var}\b", src), f"{var} non Dimé"
+    assert 'audit-v40' in open(A.__file__, encoding="utf-8").read()
 
 
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
