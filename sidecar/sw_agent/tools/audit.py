@@ -756,7 +756,7 @@ End If
 Err.Clear
 ' --- proprietes de la PIECE (Matériau vit en configuration de la piece ;
 '     le scan ci-dessus ne voit que le dessin) ---
-Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC, nP, sysE
+Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC, nP, sysE, nVals
 partPath = "{partpath}"
 openedPart = False
 nP = 0
@@ -788,6 +788,7 @@ If partPath <> "" Then
             out.WriteLine "DBG|piece|tn=" & TypeName(nm) & "|nm=" & t_nm
             cpmP.Get3 t_nm, False, raw, res
             If Err.Number = 0 Then
+              If res <> "" Then nVals = nVals + 1
               out.WriteLine "PPROP|" & t_nm & "|" & res
             Else
               out.WriteLine "PPROP|" & t_nm & "|"
@@ -823,6 +824,7 @@ If partPath <> "" Then
                   out.WriteLine "DBG|piececfg|tn=" & TypeName(nm) & "|nm=" & t_nm
                   cpmPC.Get3 t_nm, False, raw, res
                   If Err.Number = 0 Then
+                    If res <> "" Then nVals = nVals + 1
                     out.WriteLine "PPROP|" & t_nm & "|" & res
                   Else
                     out.WriteLine "PPROP|" & t_nm & "|"
@@ -837,15 +839,24 @@ If partPath <> "" Then
       End If
     End If
     Err.Clear
-    ' --- v42 (idée utilisateur) : matériau de l'ARBRE de construction —
-    '     prop SYSTÈME SW-Matériau[ @config ] : GetNames ne la liste PAS et
-    '     la prop custom « Matériau » est vide (run v41 : Matériau:"") —
-    '     POM C vit dans la configuration de la pièce.
+    ' --- v43 (idée utilisateur) : matériau de l'ARBRE — props SYSTÈMES
+    '     SW-Matériau[ @config ] : GetNames ne les liste PAS, la prop
+    '     custom « Matériau » est vide (run v41). v42 muet en cas d'échec →
+    '     v43 : DBG À CHAQUE tentative (err/len = nom faux vs valeur vide)
+    '     + repli Get2 quand Get3 rend vide.
+    out.WriteLine "DBG|piece|vals=" & nVals & "/" & nP
     For Each sysE In Array("SW-Matériau", "SW-Material")
       t_nm = CStr(sysE)
       If Not cpmP Is Nothing Then
         res = ""
         cpmP.Get3 t_nm, False, raw, res
+        out.WriteLine "DBG|sys|p3|" & t_nm & "|e" & Err.Number & "|l" & Len(res)
+        If res = "" Then
+          Err.Clear
+          res = ""
+          cpmP.Get2 t_nm, False, res
+          out.WriteLine "DBG|sys|p2|" & t_nm & "|e" & Err.Number & "|l" & Len(res)
+        End If
         If Err.Number = 0 And res <> "" Then
           out.WriteLine "PPROP|" & t_nm & "|" & res
           nP = nP + 1
@@ -855,6 +866,13 @@ If partPath <> "" Then
       If Not cpmPC Is Nothing Then
         res = ""
         cpmPC.Get3 t_nm, False, raw, res
+        out.WriteLine "DBG|sys|c3|" & t_nm & "|e" & Err.Number & "|l" & Len(res)
+        If res = "" Then
+          Err.Clear
+          res = ""
+          cpmPC.Get2 t_nm, False, res
+          out.WriteLine "DBG|sys|c2|" & t_nm & "|e" & Err.Number & "|l" & Len(res)
+        End If
         If Err.Number = 0 And res <> "" Then
           out.WriteLine "PPROP|" & t_nm & "|" & res
           nP = nP + 1
@@ -866,6 +884,7 @@ If partPath <> "" Then
         res = ""
         If Not cpmP Is Nothing Then
           cpmP.Get3 t_nm, False, raw, res
+          out.WriteLine "DBG|sys|p3a|" & t_nm & "|e" & Err.Number & "|l" & Len(res)
           If Err.Number = 0 And res <> "" Then
             out.WriteLine "PPROP|" & t_nm & "|" & res
             nP = nP + 1
@@ -876,6 +895,7 @@ If partPath <> "" Then
         res = ""
         If Not cpmP Is Nothing Then
           cpmP.Get3 t_nm, False, raw, res
+          out.WriteLine "DBG|sys|p3a|" & t_nm & "|e" & Err.Number & "|l" & Len(res)
           If Err.Number = 0 And res <> "" Then
             out.WriteLine "PPROP|" & t_nm & "|" & res
             nP = nP + 1
@@ -1090,7 +1110,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
             elif kind in ("PROP", "PPROP", "SPROP") and len(brut) < 3:
                 # échantillon brut — la preuve terrain (v35 : {"": ""} = nm vidé)
                 brut.append(ln[:100])
-            elif kind == "DBG" and len(dbg) < 4:
+            elif kind == "DBG" and len(dbg) < 14:
                 # TypeName/éléments lus — la vérité sur For Each (v36)
                 dbg.append(ln[:120])
             if kind == "PROP" and len(parts) == 3:
@@ -1152,6 +1172,9 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
             ref_diag["vbs_brut"] = brut
         if dbg:
             ref_diag["vbs_dbg"] = dbg
+        # v43 : combien de textes ont été collectés (matière « dans les
+        # textes du plan » ne prouve rien si0 note collectée)
+        ref_diag["vbs_txt"] = f"{n_note}notes/{n_dd}dd/{n_ann}ann" 
         return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
                 f"{n_ann} annotations{part_diag}"
                 + (f", types: {ref_diag['ann_types']}" if ann_types else ""))
@@ -1746,6 +1769,8 @@ def audit_drawing(ctx: Context, path: str = ""):
                         _cnt.append(f"{_k}={'None' if _v is None else _v}")
                 if _cnt:
                     _d.append("noms(" + ",".join(_cnt) + ")")
+            if ref_diag.get("vbs_txt"):
+                _d.append("txt " + str(ref_diag["vbs_txt"]))
             if ref_diag.get("vbs_dbg"):
                 _d.append("dbg: " + " ⏎ ".join(ref_diag["vbs_dbg"]))
             if ref_diag.get("vbs_brut"):
@@ -1757,11 +1782,14 @@ def audit_drawing(ctx: Context, path: str = ""):
             # suivante plutôt que de laisser le modèle conclure « non vérifié »
             report["infos"]["etape_suivante"] = (
                 "OBLIGATOIRE avant toute synthèse : analyze_view(recapture=true) "
-                "sur Vue de mise en plan1 PUIS Vue en coupe A-A — axes, "
-                "profondeur de taraudage et Ø/longueur ne sont jugeables QUE "
-                "sur image. Échec du service vision → nouvelle tentative ; "
-                "« non vérifié » seulement après échec répété (le dire en "
-                "première ligne)."
+                "sur Vue de mise en plan1 PUIS Vue en coupe A-A — les DEUX "
+                "captures sont obligatoires, n'écris la synthèse qu'après les "
+                "DEUX. Axes, profondeur de taraudage et Ø/longueur ne sont "
+                "jugables QUE sur image ; un verdict « présent » sur une vue "
+                "exige la capture de CETTE vue dans ce run — jamais "
+                "d'héritage d'une autre vue. Échec du service vision → "
+                "nouvelle tentative ; « non vérifié » seulement après échec "
+                "répété (le dire en première ligne)."
             )
         if vbs_summary and len(det) < 6:
             det.append(vbs_summary)
@@ -1838,7 +1866,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                 report["infos"]["unites"] = _un.get(u, str(u))
         except Exception:  # noqa: BLE001
             pass
-        report["build"] = "audit-v42"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v43"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

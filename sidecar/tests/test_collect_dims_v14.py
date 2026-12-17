@@ -446,7 +446,7 @@ def test_v35_get3_temp_et_echantillon():
     assert 'ref_diag["vbs_brut"]' in src and 'ref_diag["vbs_dbg"]' in src
     assert 'det.insert(0, "VBS brut' in src         # preuves en tête
     assert "PRIME sur bible §2" in src              # matière jamais BLOQUANT (API)
-    assert 'audit-v42' in src
+    assert 'audit-v43' in src
     assert 'report["infos"]["vbs_diag"]' in src      # preuves dans infos (visible)
     assert 'etape_suivante' in src                   # protocole outil → synthèse
     assert '"noms(" + ",".join(_cnt)' in src         # comptes noms python visibles
@@ -457,6 +457,27 @@ def test_v35_get3_temp_et_echantillon():
     assert A._vbs_arr(['a', 'b"c']) == 'Array("a", "b""c")'
     assert A._vbs_arr([]) == "Array()"
     assert "pièce" in A._vbs_arr(["pièce"])         # cp1252 gère l'accent
+
+
+# ---------- v43 : sondes sys + règles des DEUX captures ----------
+
+def test_v43_sondes_sys_et_deux_captures():
+    """Run v42 : SW-Matériau n'a RIEN émis (v42 muet en cas d'échec) + le
+    modèle a dit les axes coupe A-A « présents » avec UNE seule capture.
+    v43 : DBG à CHAQUE tentative sys (err/len = nom faux vs valeur vide),
+    repli Get2, compteur de valeurs Get3, compteur de textes, et
+    etape_suivante impose les DEUX captures + « présent » = capture de
+    CETTE vue."""
+    src = open(A.__file__, encoding="utf-8").read()
+    assert 'DBG|sys|p3|' in src and 'DBG|sys|c3|' in src
+    assert 'DBG|sys|p2|' in src          # repli Get2
+    assert 'DBG|piece|vals=' in src      # Get3 rend des valeurs ?
+    assert 'vbs_txt' in src              # textes collectés (notes/dd/ann)
+    assert 'len(dbg) < 14' in src        # dbg visible (cap4 = insuffisant)
+    assert 'captures sont obligatoires' in src      # (coupé « les DEUX " ⏎ "captures »)
+    assert "exige la capture de CETTE vue" in src
+    assert "jamais" in src and "héritage" in src
+    assert 'audit-v43' in src
 
 
 # ---------- v42 : matériau de l'ARBRE (idée utilisateur) ----------
@@ -476,7 +497,7 @@ def test_v42_matiere_arbre_sw_matierau():
     assert re.search(r"\bDim\b[^\n]*\bsysE\b", src), "sysE non Dimé"
     # le parser attrape SW-Matériau → matiere_plan → cartouche["matière"]
     assert re.search(r"mat.r|material", "SW-Matériau", re.I)
-    assert 'audit-v42' in src
+    assert 'audit-v43' in src
 
 
 # ---------- v41 : la matière = un champ du cartouche comme les autres ----------
@@ -492,7 +513,7 @@ def test_v41_matiere_comme_le_rest_du_cartouche():
     assert "lu sur le plan" in src
     assert "confirmer manuellement" in src   # (coupé sur2 lignes dans la bannière)
     assert "Matière absente de l'API : d'abord la lire sur la" in src
-    assert 'audit-v42' in src
+    assert 'audit-v43' in src
 
 
 # ---------- v40 : Option Explicit — tout Dim (la racine des0 props) ----------
@@ -513,7 +534,7 @@ def test_v40_option_explicit_tout_dim():
     for var in ("names", "namesS", "namesCfg", "namesP", "namesPC",
                 "sNames", "nP", "drawTitle", "openedPart"):
         assert re.search(rf"\bDim\b[^\n]*\b{var}\b", src), f"{var} non Dimé"
-    assert 'audit-v42' in open(A.__file__, encoding="utf-8").read()
+    assert 'audit-v43' in open(A.__file__, encoding="utf-8").read()
 
 
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
