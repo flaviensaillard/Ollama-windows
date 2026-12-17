@@ -17,6 +17,26 @@
 
 ## Journal
 
+### 2026-12-15 — v37 : noms python → Array VBS + diagnostics en tête + matière [secondaire]
+
+- **Run v36 analysé** : `echelle_vues` ✓ fonctionne (ScaleDecimal) ; mais
+  counts tombés (`1 props / pièce: 2 props` — le For Each sur tableaux COM
+  VBS itère moins/vide) et le `|| brut:` **tronqué par l'UI** → aveugle.
+  Régression : matière remontée **[BLOQUANT]** (bible §2) alors que la
+  règle = non-lue API → « à confirmer » [secondaire].
+- **Architecture** : les NOMS sont lus **côté python** (`sw_get GetNames` =
+  prouvé depuis modele_ref) → injectés en `Array("…")` VBS via `_vbs_arr`
+  (swaps sur les5 blocs ; **fallback GetNames VBS conservé** si python
+  rend None) ; VBS ne fait plus que Get3. Fin des tableaux COM VBS.
+- **Diagnostics courts EN TÊTE** de `erreurs_detail` (`VBS dbg:` puis
+  `VBS brut:` ~200 car. chacun, avant le résumé) — l'UI tronque la QUEUE :
+  les preuves doivent être les premières entrées. Résumé redevenu court.
+- **Matière** : consigne + prompt « **PRIME sur bible §2** » — non-lue API
+  ≠ plan sans matière, jamais [BLOQUANT] sans capture du champ BLANC.
+- Millwright **`15ad5f3`**, patch213 L, étape41, build **`50168629659` ✓**
+  (exe 115 444 256 B / zip 149 306 971 B) ; gates pytest **130/130**,
+  npm **219/219**, tsc 0.
+
 ### 2026-12-15 — v36 : For Each + DBG TypeName + échelle ScaleDecimal
 
 - **Run v35 analysé (preuve reçue)** : `brut: PROP|| ⏎ PROP|| ⏎ PPROP||` →
