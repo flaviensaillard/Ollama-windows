@@ -5,16 +5,17 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v26` (étape30) — build **50037783393**
+- **Version livrée** : `audit-v27` (étape31) — build **50041511118**
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **30 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v26)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **31 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v27)
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
-| v26 | notes collectées même si cotes OK (bug repli), diagnostic matière visible + repli notes, « un seul outil par tour » (provider fusionne les parallèles) | 50037783393 |
+| v27 | balayage GetNames matière (SW FR « Matériau »), erreurs traverse visibles, règles « non lible ≠ vide » + avertissement=caveat | 50041511118 |
+| v26 | notes collectées même si cotes OK (bug repli), diagnostic matière visible + repli notes, « un seul outil par tour » (provider fusionne les parallèles) | 50037783393 ✓ |
 | v25 | matière structurelle (infos.matiere_modele), redondance d'appels (notes [vue]), notes cartouche (walk document), MANQUE discipline, premier angle | 50033556279 ✓ |
 | v24 | bible §12 matières↔traitements ; croisillons POM = normal ; traitement vide = normal ; réparation N-outils | 50027399374 ✓ |
 | v23 | checklist canonique ANALYZE_CHECKLIST + sévérités fixes (stabilisation rapports) | 50020266221 ✓ |
