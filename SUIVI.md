@@ -7,15 +7,16 @@
 
 ## État courant (2026-12-15)
 
-- **Version livrée** : `audit-v34` (étape38) — build **50116811563** ✓ (VBS ANSI cp1252 fix mojibake + props feuille/pièce + cartouche API au modèle + checklist axes = verdict par vue, coupe A-A séparée)
+- **Version livrée** : `audit-v35` (étape39) — build **50158969012** ✓ (Get3 sur copie = fix cartouche {"": ""} + échantillon brut VBS dans erreurs_detail + échelle/unités exposés + cartouche_etat honnête)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
-- **Gates** : pytest **129/129**, `tsc` **0**, `npm test` **217/0**, `build` ✓
-- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `4b8c54e`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **38 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v34) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
+- **Gates** : pytest **130/130**, `tsc` **0**, `npm test` **218/0**, `build` ✓
+- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `9a28dfd`)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **39 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v35) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v35 | Run v34 : `cartouche {"": ""}` → **Get3 sur copie** (nm jamais ByRef,5 sites) + **échantillon brut** des lignes props dans erreurs_detail (preuve terrain) + `infos.echelle_vues`/`infos.unites` + `cartouche_etat` (fin du faux « cartouche à compléter [BLOQUANT] ») | 50158969012 ✓ |
 | v34 | Piège Treatment : cartouche **lu par API et passé au modèle** (`infos.cartouche` + feuille + pièce, consigne « jamais vide ») ; VBS écrit en **ANSI cp1252** (cscript = ANSI, UTF-8 mojibakait « pièce » → PARTFAIL) ; props feuille (`SPROP`/`GetSheetNames`) ; checklist axes = **verdict par vue, coupe A-A séparée** | 50116811563 ✓ |
 | v33 | Fix run v32 : chemin pièce **brut** dans le VBS (doublage = GetOpenDocumentByName introuvable →0 prop) + `PARTOK/PARTFAIL` dans le résumé ; prompt **AXES = PER-VUE** (« présent » doit citer la vue + centre, coupe A-A jugée séparément) + **VIEW LABELS** (interdiction « vue de gauche/droite », noms SW verbatim) | 50106888546 ✓ |
 | v32 | VBS scanne les props de la PIÈCE (Get3 python = DISP_E_TYPEMISMATCH, out-params ByRef) → Matériau/POM C lu ; prompt : énumération des désignations vue par vue avant de conclure sur la redondance | 50092801031 ✓ |
@@ -55,6 +56,7 @@
 18. **cscript = ANSI** : un .vbs écrit en UTF-8 sans BOM est lu en codepage système — les accents du chemin (« pièce ») deviennent « piÃ¨ce » et la recherche de document échoue. Écrire les .vbs en **cp1252** (`_write_vbs`), jamais en UTF-8.
 19. **Une checklist déclarative est recopiée comme « vérifiée »** (run v33 : « traits d'axe présents » alors que la coupe A-A n'en a pas) — la reformuler en **protocole de verdict** : « citer la vue ; sinon manquant [BLOQUANT] ; coupe A-A jugée séparément ».
 20. **Le cartouche se lit par l'API, pas par l'image** : props de dessin + de feuille (`GetSheetNames`) + de pièce passées dans `infos.cartouche*` avec consigne « toute valeur listée est VRAIE — jamais 'vide' » (piège Treatment de l'utilisateur).
+21. **ByRef = classe d'erreurs mortelles** (python DISP_E_TYPEMISMATCH ET VBS) : ne JAMAIS passer une variable réelle en1er param de Get3 — toujours `t = nm : cpm.Get3 t, …` ; et toujours un **échantillon brut** des lignes lues dans le résumé (un dict `{"": ""}` au JSON = mensonge qui induit le modèle en faux finding).
 17. **Antislashs des templates VBS** : le chemin de SORTIE est doublé (toléré par CreateTextFile) mais le chemin de la PIÈCE doit rester **brut** — GetOpenDocumentByName compare littéralement (doublage = Nothing + OpenDoc échoue, bloc pièce silencieux à0 prop). Le résumé expose `part_diag` : la prochaine run dira `part: pièce N props, cfg=…` ou `pièce: ÉCHEC (…)`. Tests : `chr(92)` dans le test = zéro ambiguïté d'échappement.
 
 ## Recette de recovery (conteneur re-provisionné)

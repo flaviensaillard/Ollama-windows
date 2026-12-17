@@ -17,6 +17,31 @@
 
 ## Journal
 
+### 2026-12-15 — v35 : {"": ""} — Get3 ByRef + échantillon brut + échelle/unités
+
+- **Run v34 analysé** : `pièce: 15 props, cfg=Default` ✓ (ANSI OK), axes
+  coupe A-A ✓ corrects, matière consigne suivie ✓ — MAIS
+  `infos.cartouche: {"":""}` et `props_piece: {"":""}` → le modèle a conclu
+  **faussement** « cartouche à compléter (échelle, unités, norme) [BLOQUANT] »
+  alors que le plan a échelle2:1/mm/ISO2768 (données absentes du JSON :
+  flux audit seul, sans image).
+- **Fix Get3** : les5 sites passent une **copie** (`t_nm = nm : cpm.Get3 t_nm,…`)
+  — nm/sn ne doivent jamais partir ByRef (hypothèse : écrasement → lignes
+  `PPROP||` → clé vide).
+- **Échantillon brut** : les3 premières lignes PROP/PPROP/SPROP brutes
+  (`… || brut: …`) dans le résumé → **la prochaine run prouve** ce qui sort
+  réellement du VBS.
+- **Honnêteté JSON** : clés vides filtrées ; `cartouche_etat` explicite
+  (« aucune prop lisible → ne JAMAIS conclure à compléter sur cette base ») ;
+  `infos.echelle_vues` (VSCALE par vue) + `infos.unites` (GetUnits gardé) —
+  tuent le faux positif échelle/unités.
+- Prompt : item3 checklist + règle CARTOUCHE = API FIRST étendues
+  (échelle/unités/état ; absent = « non lu », jamais [BLOQUANT] sans vue).
+- Wipe #6 en cours de route → recovery recette (~15 min).
+- Millwright **`9a28dfd`**, patch238 L, étape39, build **`50158969012` ✓**
+  (exe 115 442 592 B / zip 149 305 450 B) ; gates pytest **130/130**,
+  npm **218/218**, tsc 0.
+
 ### 2026-12-15 — v34 : cartouche API + ANSI + axes coupe A-A (piège Treatment)
 
 - **`_write_vbs` en cp1252 (ANSI)** — cscript lit les .vbs en ANSI : l'UTF-8
