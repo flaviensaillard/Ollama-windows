@@ -5,16 +5,17 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v28` (étape32) — build **50044600353**
+- **Version livrée** : `audit-v29` (étape33) — build **50050010149** ✓ (exe 113 845 930 o @12:16Z)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **32 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v28)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **33 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v29)
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
-| v28 | GetNames/Get3 via sw_get (tuple late-binding P133), tri valeur sans @, bannière matiere_consigne, erreurs GetNotes visibles | 50044600353 |
+| v29 | enrichissement VBS (cscript) : props du .SLDDRW, notes, textes cotes, annotations — résumé dans erreurs_detail | 50050010149 ✓ |
+| v28 | GetNames/Get3 via sw_get (tuple late-binding P133), tri valeur sans @, bannière matiere_consigne, erreurs GetNotes visibles | 50044600353 ✓ |
 | v27 | balayage GetNames matière (SW FR « Matériau »), erreurs traverse visibles, règles « non lible ≠ vide » + avertissement=caveat | 50041511118 ✓ |
 | v26 | notes collectées même si cotes OK (bug repli), diagnostic matière visible + repli notes, « un seul outil par tour » (provider fusionne les parallèles) | 50037783393 ✓ |
 | v25 | matière structurelle (infos.matiere_modele), redondance d'appels (notes [vue]), notes cartouche (walk document), MANQUE discipline, premier angle | 50033556279 ✓ |
@@ -33,7 +34,8 @@
 4. Commit + `git push origin arena/a0dd8251-ollama-windows`.
 5. **`git push arena HEAD:millwright-dev --force-with-lease`** (backup complet Millwright).
 6. `gh workflow run build-flavien.yml --ref arena/a0dd8251-ollama-windows` → watcher → si échec à « Publier la release » : `gh run rerun <id> --failed` (un rerun rejoue le MÊME sha — après correction, lancer un build NEUF).
-7. **Jamais de binaire dans un patch** (`git apply` CI échoue sur `GIT binary patch`) — les PDF/ images vivent dans `reference-plans/` de la racine, côté dépôt Ollama-windows.
+7. **YAML : jamais de « : » (colon+space) dans un `name:` non quoté** — rejet silencieux de tout le workflow (runs0s sans jobs + dispatch HTTP422 « no workflow_dispatch »). Valider avec `python3 -c "import yaml; yaml.safe_load(open('...'))"` (pip pyyaml installé).
+8. **Jamais de binaire dans un patch** (`git apply` CI échoue sur `GIT binary patch`) — les PDF/ images vivent dans `reference-plans/` de la racine, côté dépôt Ollama-windows.
 8. **Plan de référence** : `reference-plans/M-260061-4_piece33-3.pdf` (vérité terrain du plan de test).
 
 ## Recette de recovery (conteneur re-provisionné)
