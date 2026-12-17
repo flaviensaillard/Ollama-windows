@@ -108,6 +108,13 @@ test('v31 identité Alice + nommage des vues', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });
 
+// v35 : échelle/unités/norme de données — ne plus conclure « à compléter »
+test('v35 échelle + unités exposées, cartouche_etat honnête', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('infos.echelle_vues'), 'échelle');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('infos.unites'), 'unités');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('cartouche_etat'), 'état honnête');
+});
+
 // v34 : cartouche = API first + guidance analyze_view + axe de coupe explicite
 test('v34 cartouche API + axes coupe A-A', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('CARTOUCHE = API FIRST'), 'règle API');

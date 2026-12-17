@@ -657,7 +657,7 @@ If Err.Number = 0 Then
       Err.Clear
       nm = names(i)
       res = ""
-      cpm.Get3 nm, False, raw, res
+      t_nm = nm : cpm.Get3 t_nm, False, raw, res
       If Err.Number = 0 Then
         out.WriteLine "PROP|" & nm & "|" & res
       Else
@@ -686,7 +686,7 @@ If Err.Number = 0 Then
                 Err.Clear
                 snm = namesS(i)
                 sres = ""
-                cpmS.Get3 snm, False, sraw, sres
+                t_snm = snm : cpmS.Get3 t_snm, False, sraw, sres
                 If Err.Number = 0 Then
                   out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & snm & "|" & sres
                 Else
@@ -722,7 +722,7 @@ If cfgName <> "" Then
             Err.Clear
             nm = namesCfg(i)
             res = ""
-            cpmCfg.Get3 nm, False, raw, res
+            t_nm = nm : cpmCfg.Get3 t_nm, False, raw, res
             If Err.Number = 0 Then
               out.WriteLine "PROP|" & nm & "|" & res
             Else
@@ -763,7 +763,7 @@ If partPath <> "" Then
           Err.Clear
           nm = namesP(i)
           res = ""
-          cpmP.Get3 nm, False, raw, res
+          t_nm = nm : cpmP.Get3 t_nm, False, raw, res
           If Err.Number = 0 Then
             out.WriteLine "PPROP|" & nm & "|" & res
           Else
@@ -792,7 +792,7 @@ If partPath <> "" Then
                 Err.Clear
                 nm = namesPC(i)
                 res = ""
-                cpmPC.Get3 nm, False, raw, res
+                t_nm = nm : cpmPC.Get3 t_nm, False, raw, res
                 If Err.Number = 0 Then
                   out.WriteLine "PPROP|" & nm & "|" & res
                 Else
@@ -848,6 +848,9 @@ Sub WalkView(v, out)
   Dim vname, notes, j, nt, dds, k, dd, txt
   Err.Clear
   vname = v.Name
+  Err.Clear
+  vscl = v.Scale
+  If Err.Number = 0 Then out.WriteLine "VSCALE|" & vname & "|" & CStr(vscl)
   Err.Clear
   notes = v.GetNotes
   If Err.Number = 0 Then
@@ -961,6 +964,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         n_note = n_prop = n_ann = n_dd = 0
         mat_here = None
         part_diag = ""
+        brut: list[str] = []
         ann_types: dict[str, int] = {}
         all_texts: list[str] = []
         for ln in lines:
@@ -968,10 +972,19 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
             if len(parts) < 2:
                 continue
             kind = parts[0]
+            if kind == "VSCALE" and len(parts) == 3:
+                try:
+                    ref_diag.setdefault("echelle_vues", {})[parts[1]] = float(
+                        parts[2].strip().replace(",", "."))
+                except ValueError:
+                    pass
+            elif kind in ("PROP", "PPROP", "SPROP") and len(brut) < 3:
+                # échantillon brut — la preuve terrain (v35 : {"": ""} = nm vidé)
+                brut.append(ln[:100])
             if kind == "PROP" and len(parts) == 3:
                 n_prop += 1
                 nm, val = parts[1], parts[2].strip()
-                if not val.startswith("<") and "@" not in val:
+                if nm and not val.startswith("<") and "@" not in val:
                     # v31 : on stocke aussi les props vides — « scanné mais
                     # vide » reste visible dans props_plan (comptage honnête).
                     ref_diag.setdefault("props_plan", {})[nm] = val
@@ -994,13 +1007,13 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
                 n_ann += 1
                 tn = parts[2].strip() or "?"
                 ann_types[tn] = ann_types.get(tn, 0) + 1
-            elif kind == "PPROP" and len(parts) == 3:
-                # props de la PIÈCE (v34 : distinctes du dessin)
+            elif kind == "PPROP" and len(parts) == 3 and parts[1]:
+                # props de la PIÈCE (v34 : distinctes du dessin) — clé vide = garbage
                 ref_diag.setdefault("props_piece", {})[parts[1]] = parts[2].strip()
                 if not mat_here and parts[2].strip() and re.search(
                         r"mat.r|material", parts[1], re.I):
                     mat_here = parts[2].strip()
-            elif kind == "SPROP" and len(parts) == 4:
+            elif kind == "SPROP" and len(parts) == 4 and parts[2]:
                 # props de FEUILLE (cartouche lié à la feuille — piègé v34)
                 ref_diag.setdefault("props_feuille", {}).setdefault(
                     parts[1], {})[parts[2]] = parts[3].strip()
@@ -1020,6 +1033,8 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
                                                 key=lambda kv: -kv[1])[:12])
         if all_texts:
             ref_diag["symboles"] = _symboles_des_textes(all_texts)
+        if brut:
+            part_diag += " || brut: " + " ⏎ ".join(brut)
         return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
                 f"{n_ann} annotations{part_diag}"
                 + (f", types: {ref_diag['ann_types']}" if ann_types else ""))
@@ -1500,12 +1515,26 @@ def audit_drawing(ctx: Context, path: str = ""):
         # v34 : le cartouche doit être LU et PASSÉ AU MODÈLE — piège utilisateur
         # (Treatment rempli, rapport « champ vide ») : les props API = source.
         if isinstance(ref_diag, dict):
-            if ref_diag.get("props_plan"):
-                report["infos"]["cartouche"] = ref_diag["props_plan"]
-            if ref_diag.get("props_feuille"):
-                report["infos"]["cartouche_feuille"] = ref_diag["props_feuille"]
-            if ref_diag.get("props_piece"):
-                report["infos"]["props_piece"] = ref_diag["props_piece"]
+            cart = {k: v for k, v in (ref_diag.get("props_plan") or {}).items() if k}
+            if cart:
+                report["infos"]["cartouche"] = cart
+            else:
+                report["infos"]["cartouche_etat"] = (
+                    "aucune prop nommée lisible via API — voir l'échantillon "
+                    "« brut: » de erreurs_detail ; ne JAMAIS conclure « à "
+                    "compléter » sur cette base : échelle/unités sont dans "
+                    "infos.echelle_vues / infos.unites"
+                )
+            feuille = {s: {k: v for k, v in d.items() if k}
+                       for s, d in (ref_diag.get("props_feuille") or {}).items()}
+            feuille = {s: d for s, d in feuille.items() if d}
+            if feuille:
+                report["infos"]["cartouche_feuille"] = feuille
+            piece = {k: v for k, v in (ref_diag.get("props_piece") or {}).items() if k}
+            if piece:
+                report["infos"]["props_piece"] = piece
+            if ref_diag.get("echelle_vues"):
+                report["infos"]["echelle_vues"] = ref_diag["echelle_vues"]
             report["infos"]["cartouche_consigne"] = (
                 "Cartouche lu par API (props dessin + feuilles + pièce) : toute "
                 "valeur listée est VRAIE — ne jamais écrire « champ vide » pour "
@@ -1563,7 +1592,17 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v34"   # tampon : prouve quelle version a réellement tourné
+        try:
+            u = sw_get(model, "GetUnits")
+            if u is not None and not hasattr(u, "GetNames"):
+                _un = {0: "in", 1: "cm", 2: "mm", 3: "ft", 4: "m"}
+                try:
+                    report["infos"]["unites"] = _un.get(int(u), str(u))
+                except (TypeError, ValueError):
+                    report["infos"]["unites"] = str(u)
+        except Exception:  # noqa: BLE001
+            pass
+        report["build"] = "audit-v35"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

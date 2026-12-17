@@ -419,6 +419,27 @@ def test_v34_vbs_ansi_et_cartouche():
     assert 'coupe A-A se juge SÉPARÉMENT' in src      # checklist = verdict par vue
 
 
+# ---------- v35 : Get3 ne reçoit jamais nm en ByRef + échantillon brut ----------
+
+def test_v35_get3_temp_et_echantillon():
+    """Run v34 : cartouche = {"": ""} → nm vidé (ByRef) ou lignes vides.
+    Fix : copie t_nm/t_snm pour Get3, clés vides filtrées, échantillon brut
+    dans le résumé (preuve terrain), échelle/unités exposées."""
+    src = open(A.__file__, encoding="utf-8").read()
+    # les5 sites Get3 passent une COPIE (nm/sn jamais ByRef)
+    assert src.count("t_nm = nm : cpm") == 4, "doc/config/pièce×2"
+    assert src.count("t_snm = snm : cpmS.Get3") == 1
+    assert src.count(": cpmPC.Get3 t_nm") == 1
+    for interdit in ("cpm.Get3 nm,", "cpmP.Get3 nm,", "cpmCfg.Get3 nm,",
+                     "cpmPC.Get3 nm,", "cpmS.Get3 snm,"):
+        assert interdit not in src, f"Get3 ByRef direct: {interdit}"
+    assert 'brut.append(ln[:100])' in src          # échantillon brut
+    assert '"VSCALE|"' in src                      # échelle par vue
+    assert 'echelle_vues' in src and '"unites"' in src
+    assert 'cartouche_etat' in src                 # jamais de {"": ""} au modèle
+    assert 'audit-v35' in src
+
+
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
 
 def test_v32_vbs_scanne_la_piece():
