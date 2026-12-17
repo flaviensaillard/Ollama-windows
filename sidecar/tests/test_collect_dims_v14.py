@@ -372,6 +372,25 @@ def test_matiere_getnames_tuple():
     assert "Matériau" in diag
 
 
+# ---------- v33 : chemin pièce BRUT dans le VBS + marqueurs PARTOK/FAIL ----------
+
+def test_v33_chemin_piece_brut():
+    """Le doublage d'antislashs (copié du fichier de sortie) rendait le chemin
+    introuvable pour GetOpenDocumentByName (comparaison littérale) — run v32 :
+   0 prop pièce. La pièce est injectée brute, le fichier de sortie reste doublé.
+    bs = chr(92) évite toute ambiguïté d'échappement dans le test."""
+    bs = chr(92)
+    chemin = f"C:{bs}dossier{bs}piece.SLDPRT"
+    out = f"C:{bs}tmp{bs}out.txt"
+    script = A._vbs_script({"chemin": chemin}, out)
+    assert f'partPath = "{chemin}"' in script       # chemin pièce = brut
+    assert f"C:{bs}{bs}dossier" not in script       # pas de doublage côté pièce
+    assert f'path = "C:{bs}{bs}tmp{bs}{bs}out.txt"' in script  # sortie doublée
+    assert "PARTOK" in script and "PARTFAIL" in script
+    vide = A._vbs_script({}, out)
+    assert 'partPath = ""' in vide
+
+
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
 
 def test_v32_vbs_scanne_la_piece():
@@ -383,7 +402,8 @@ def test_v32_vbs_scanne_la_piece():
     assert "partDoc.ConfigurationManager.ActiveConfiguration" in A._VBS_DIAG
     import inspect
     src = inspect.getsource(A._vbs_enrich)
-    assert '{partpath}' in src and 'chemin' in src
+    assert "_vbs_script" in src            # chemin injecté via helper (v33)
+    assert "chemin" in inspect.getsource(A._vbs_script)
 
 
 # ---------- v31 : Matériau en propriété DE CONFIGURATION ----------

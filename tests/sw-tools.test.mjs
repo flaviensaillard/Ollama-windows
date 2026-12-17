@@ -108,6 +108,14 @@ test('v31 identité Alice + nommage des vues', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });
 
+// v33 : axes = preuve par vue + étiquettes de vues sans nom positionnel
+test('v33 axes par vue + interdiction des noms positionnels', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('AXES = PER-VIEW EVIDENCE'), 'axes par vue');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('VIEW LABELS'), 'étiquettes vues');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('NEVER use positional names'), 'ban position');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('répétée sur Vue de mise en planX'), 'redondance = noms SW');
+});
+
 // v32 : la redondance de filetage est vision-only — énumération obligatoire
 test('v32 auto-contrôle redondance : énumérer les désignations vue par vue', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('REDUNDANCY SELF-CHECK'), 'règle présente');

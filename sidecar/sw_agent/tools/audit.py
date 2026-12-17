@@ -697,9 +697,10 @@ End If
 Err.Clear
 ' --- proprietes de la PIECE (Matériau vit en configuration de la piece ;
 '     le scan ci-dessus ne voit que le dessin) ---
-Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC
+Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC, nP
 partPath = "{partpath}"
 openedPart = False
+nP = 0
 Set partDoc = Nothing
 If partPath <> "" Then
   Err.Clear
@@ -727,6 +728,7 @@ If partPath <> "" Then
           Else
             out.WriteLine "PROP|" & nm & "|"
           End If
+          nP = nP + 1
           Err.Clear
         Next
       End If
@@ -755,6 +757,7 @@ If partPath <> "" Then
                 Else
                   out.WriteLine "PROP|" & nm & "|"
                 End If
+                nP = nP + 1
                 Err.Clear
               Next
             End If
@@ -770,7 +773,16 @@ If partPath <> "" Then
       sw.ActivateDoc drawTitle
       Err.Clear
     End If
+    If nP > 0 Then
+      out.WriteLine "PARTOK|" & nP & " props, cfg=" & cfgP
+    Else
+      out.WriteLine "PARTFAIL|0 propriété lue (cfg=" & cfgP & ")"
+    End If
+  Else
+    out.WriteLine "PARTFAIL|doc introuvable: " & partPath
   End If
+Else
+  out.WriteLine "PARTFAIL|chemin pièce absent"
 End If
 Err.Clear
 ' --- annotations du document ---
@@ -866,6 +878,17 @@ End Sub
 """
 
 
+def _vbs_script(ref_diag: dict, out_path: str) -> str:
+    """v33 : construit le VBS de diagnostic. Le chemin de la PIÈCE est injecté
+    BRUT (anti-slashs simples) — GetOpenDocumentByName compare les chemins
+    littéralement ; le doublage copié du fichier de sortie cassait la recherche
+    (run v32 : bloc pièce =0 prop, « VBS ok:2 props » = dessin seul)."""
+    part_vbs = str((ref_diag or {}).get("chemin") or "").replace('"', '""')
+    return (_VBS_DIAG
+            .replace("{partpath}", part_vbs)
+            .replace("{path}", out_path.replace("\\", "\\\\")))
+
+
 def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
     """v29 : extraction par VBScript via cscript (l'environnement de la macro
     utilisateur — là où l'API COM python rend None). Lecture seule : propriétés
@@ -877,11 +900,8 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         d = tempfile.mkdtemp(prefix="swdiag_")
         vbs = os.path.join(d, "diag.vbs")
         out = os.path.join(d, "out.txt")
-        part_vbs = str(ref_diag.get("chemin") or "").replace("\\", "\\\\").replace('"', '""')
         with open(vbs, "w", encoding="utf-8") as fh:
-            fh.write(_VBS_DIAG
-                     .replace("{partpath}", part_vbs)
-                     .replace("{path}", out.replace("\\", "\\\\")))
+            fh.write(_vbs_script(ref_diag, out))
         proc = subprocess.run(
             ["cscript", "//NoLogo", "//B", vbs],
             capture_output=True, timeout=20,
@@ -892,6 +912,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         lines = open(out, encoding="cp1252", errors="replace").read().splitlines()
         n_note = n_prop = n_ann = n_dd = 0
         mat_here = None
+        part_diag = ""
         ann_types: dict[str, int] = {}
         all_texts: list[str] = []
         for ln in lines:
@@ -925,6 +946,10 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
                 n_ann += 1
                 tn = parts[2].strip() or "?"
                 ann_types[tn] = ann_types.get(tn, 0) + 1
+            elif kind == "PARTOK":
+                part_diag = f" | pièce: {parts[1] if len(parts) > 1 else 'ok'}"
+            elif kind == "PARTFAIL":
+                part_diag = f" | pièce: ÉCHEC ({parts[1] if len(parts) > 1 else '?'})"
             elif kind == "ERR":
                 return f"VBS: {parts[1]}"
         if mat_here:
@@ -935,7 +960,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         if all_texts:
             ref_diag["symboles"] = _symboles_des_textes(all_texts)
         return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
-                f"{n_ann} annotations"
+                f"{n_ann} annotations{part_diag}"
                 + (f", types: {ref_diag['ann_types']}" if ann_types else ""))
     except subprocess.TimeoutExpired:
         return "VBS: timeout20s"
@@ -1460,7 +1485,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v32"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v33"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:
