@@ -228,8 +228,19 @@ jobs:
           rc=$?
           if [ $rc -ne 0 ]; then
             echo "npm run dist a échoué rc=$rc"
-            tail -60 dist-out.log
-            echo "::error title=npm dist::$(tail -c 3400 dist-out.log | tr '\n' '~')"
+            tail -40 dist-out.log
+            {
+              echo "=== dist/main/main ==="
+              ls -la dist/main/main/ 2>&1 | head -8
+              echo "=== package.json main/productName/build ==="
+              node -p "JSON.stringify({main:require('./package.json').main,productName:require('./package.json').productName,build:require('./package.json').build})"
+              echo "=== asar listing (index.js) ==="
+              npx asar list dist/win-unpacked/resources/app.asar 2>&1 | grep -i "index.js" | head -6
+              echo "=== asar root ==="
+              npx asar list dist/win-unpacked/resources/app.asar 2>&1 | head -12
+            } > diag2.txt 2>&1
+            cat diag2.txt
+            echo "::error title=npm dist::$(tr '\n' '~' < diag2.txt | head -c 3800)"
           fi
           exit $rc
 
