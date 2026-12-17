@@ -17,6 +17,32 @@
 
 ## Journal
 
+### 2026-12-15 — v41 : la matière = un champ du cartouche comme les autres
+
+- **Question utilisateur** : « le modèle voit tout le cartouche sauf la
+  matière — pourquoi on ne fait pas comme pour le reste ? » → asymétrie
+  accidentelle : échelle/A3/norme = props DESSIN/FEUILLE (`infos.cartouche`,
+  canal qui marche) ; matière = prop PIÈCE (config-scope) → canal séparé
+  (`matiere_modele`), tous ses lecteurs cassés jusqu'à v40 → l'API ne l'a
+  jamais ramenée → bannière `matiere_consigne` (« écrire à confirmer »)
+  qui **primait même sur ce que le modèle VOIT sur la capture**.
+- **v41 — « comme pour le reste »** :
+  1. `report_matiere` **merge dans `infos.cartouche["matière"]`** (même dict
+     = même traitement FACT qu'échelle/format) ;
+  2. bannière réécrite : **LIRE la cellule MATIÈRE sur la capture d'abord**
+     (« Matière : X (lu sur le plan) ») — « à confirmer manuellement » =
+     **dernier recours** seulement (cellule absente de l'image) ; jamais
+     « vide » ;
+  3. prompt FR (checklist) + EN (règles) + guidance agent-loop alignés.
+- Tests : py `test_v41_matiere_comme_le_rest_du_cartouche` (merge + bannière),
+  mjs v41 (ANALYZE_CHECKLIST + AGENT + guidance via readFileSync) →
+  pytest **132/132**, npm **222/222**, tsc0, build ✓.
+- millwright `a2e232b` (45 commits) · root `c621bad` · étape45 · patch172 L ·
+  **build `50180887139` → success**.
+- Prochain run attendu : `infos.cartouche.matière = « POM C »` (lue par le
+  VBS pièce post-v40) → réponse « Matière : POM C (présent) » comme
+  échelle/format — sinon lecture image « lu sur le plan ».
+
 ### 2026-12-15 — v40 : LA RACINE (Dim manquant sous Option Explicit) + run v39 =6/6
 
 - **Run v39 = la barre** (« commence à être pas mal ») :6 points justes —

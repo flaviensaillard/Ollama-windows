@@ -7,15 +7,16 @@
 
 ## État courant (2026-12-15)
 
-- **Version livrée** : `audit-v40` (étape44) — build **50177204500** ✓ (**LA RACINE : `Dim t_nm/t_snm/vscl`** — Option Explicit + variable non Dimée =0 Get3 silencieux depuis v35 ; run v39 =6/6 la barre)
+- **Version livrée** : `audit-v41` (étape45) — build **50180887139** ✓ (matière = **champ du cartouche comme les autres** : merge `infos.cartouche[matière]` + bannière lit la capture d'abord, « à confirmer » = dernier recours)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
-- **Gates** : pytest **131/131**, `tsc` **0**, `npm test` **221/0**, `build` ✓
-- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `9034b1c`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **44 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v40) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
+- **Gates** : pytest **132/132**, `tsc` **0**, `npm test` **222/0**, `build` ✓
+- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `a2e232b`)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **45 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v41) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v41 | Question « pourquoi pas comme le reste ? » → asymétrie accidentelle (matière = prop PIÈCE, canal séparé + bannière aveuglante) : **merge dans `infos.cartouche[matière]`** + bannière = **lire la capture d'abord** (« lu sur le plan »), « à confirmer » = dernier recours ; prompt FR/EN + guidance alignés | 50180887139 ✓ |
 | v40 | **LA RACINE** : `Option Explicit` + `t_nm`/`t_snm`/`vscl` non Dimés → statements t_nm ignorés en silence → **zéro Get3 depuis v35** (cause unique des « champs vides ») ; les3 `Dim` + test garde-fou tout-Dim ; run v39 =6/6 la barre | 50177204500 ✓ |
 | v39 | « Revoir la méthode » : **AUDIT PROTOCOL** imposé (guidance → audit →2 captures analyze_view → synthèse) via `infos.etape_suivante` + prompt ; `vbs_diag` préfixé `noms(doc=…,pdoc=…)` (0 = props absentes, None = exception) | 50173818716 ✓ |
 | v38 | Run v37 : sévérité matière ✓ mais preuves en queue JSON tronquées + axes/Ø omis → `infos.vbs_diag` (visible) + gate « UNE LIGNE PAR POINT » (prompt + guidance analyze_view) | 50170982674 ✓ |
@@ -68,6 +69,7 @@
 25. **Noms de props = lecture PYTHON** (`sw_get GetNames`, prouvé) injectés en VBS `Array()` ; les tableaux COM rendus par GetNames VBS itèrent mal (counts fantômes). Get3 reste VBS. Sévérité : une consigne tool-output [secondaire] doit **primer sur la bible** dans le prompt (sinon le modèle rechoit le [BLOQUANT] biblique).
 26. **« En tête de erreurs_detail » ne suffit pas** : c'est la CLÉ `erreurs_detail` qui est en fin de JSON et tronquée — toute preuve destinée à l'humain doit vivre dans **`infos`** (toujours visible dans les pastes). Et un gate de complétude doit énumerer les points EXPLICITEMENT (« une ligne par point »), sinon le modèle saute les items sans finding « évident » pour lui.
 27. **L'orchestration ne doit pas dépendre du choix du modèle** : sans `analyze_view`, les faits image (axes/profondeur/Ø) sont non jugeables et la synthèse finit en « non vérifié ». Imposer l'ordre par **`infos.etape_suivante` dans la sortie de l'outil** (le consigne-in-tool-output est le canal qui marche) + règle AUDIT PROTOCOL dans le prompt ; « non vérifié » = seulement après échecs répétés du service vision, dit en1ʳᵉ ligne.
+19. **Une valeur « non lisible par l'API » ne doit pas devenir un bandeau qui aveugle** : la bannière matière (« écrire à confirmer ») primait MÊME sur la capture où le modèle VOIT la cellule → asymétrie visible (tout le cartouche sauf la matière). Une valeur manquante à l'API = lire la SOURCE SUIVANTE (ici l'image, comme échelle/format), et le repli « à confirmer » = DERNIER recours seulement. Et la valeur lue = même dict, même traitement que les voisines (pas de canal parallèle avec ses propres règles).
 18. **`Option Explicit` + variable non Dimée = statements ignorés en SILENCE** (variable non déclarée sous `On Error Resume Next`) : depuis v35, **zéro Get3 ne tournait** (`t_nm` non Dimé) → « cartouche à compléter », matière « vide », `PROP||` — tout s'expliquait sans jamais voir une erreur. Le compteur python ne prouve que la LECTURE ; il faut aussi la preuve d'exécution (lignes `PROP|nom|valeur` réelles dans `vbs_diag.brut`). Test garde-fou : toute variable du template doit être Dim'ée.
 19. **Antislashs des templates VBS** : le chemin de SORTIE est doublé (toléré par CreateTextFile) mais le chemin de la PIÈCE doit rester **brut** — GetOpenDocumentByName compare littéralement (doublage = Nothing + OpenDoc échoue, bloc pièce silencieux à0 prop). Le résumé expose `part_diag` : la prochaine run dira `part: pièce N props, cfg=…` ou `pièce: ÉCHEC (…)`. Tests : `chr(92)` dans le test = zéro ambiguïté d'échappement.
 
