@@ -108,6 +108,13 @@ test('v31 identité Alice + nommage des vues', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });
 
+// v34 : cartouche = API first + guidance analyze_view + axe de coupe explicite
+test('v34 cartouche API + axes coupe A-A', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('CARTOUCHE = API FIRST'), 'règle API');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('infos.cartouche_feuille'), 'props feuille');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('axes manquants (Vue en coupe A-A)'), 'coupe A-A');
+});
+
 // v33 : axes = preuve par vue + étiquettes de vues sans nom positionnel
 test('v33 axes par vue + interdiction des noms positionnels', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('AXES = PER-VIEW EVIDENCE'), 'axes par vue');

@@ -391,6 +391,34 @@ def test_v33_chemin_piece_brut():
     assert 'partPath = ""' in vide
 
 
+# ---------- v34 : VBS en ANSI (cscript) + cartouche API passé au modèle ----------
+
+def test_v34_vbs_ansi_et_cartouche():
+    """cscript lit les .vbs en ANSI : UTF-8 mojibakait « pièce » → PARTFAIL
+    (run v33). Écriture cp1252 + cartouche (props dessin/feuille/pièce) exposé."""
+    import tempfile, os
+    bs = chr(92)
+    chemin = f"C:{bs}dossier{bs}pièce 33.SLDPRT"
+    script = A._vbs_script({"chemin": chemin}, f"C:{bs}t{bs}o.txt")
+    with tempfile.TemporaryDirectory() as d:
+        vp = os.path.join(d, "diag.vbs")
+        A._write_vbs(vp, script)
+        raw = open(vp, "rb").read()
+        assert "pièce".encode("cp1252") in raw        # ANSI = cscript
+        try:
+            raw.decode("utf-8")
+            utf8_valide = True
+        except UnicodeDecodeError:
+            utf8_valide = False
+        assert not utf8_valide                        # prouve : pas de l'UTF-8
+        assert chemin.encode("cp1252") in raw         # chemin intact (pas mojibake)
+    src = open(A.__file__, encoding="utf-8").read()
+    assert 'SPROP|' in src and 'PPROP|' in src        # props feuille + pièce
+    assert 'GetSheetNames' in src
+    assert 'cartouche_feuille' in src and 'cartouche_consigne' in src
+    assert 'coupe A-A se juge SÉPARÉMENT' in src      # checklist = verdict par vue
+
+
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
 
 def test_v32_vbs_scanne_la_piece():

@@ -706,7 +706,11 @@ async function handleAnalyzeView(
     return {
       resultText: "Capture de la vue actuelle effectuée ; l'image est dans le message suivant, continuez à partir d'elle."
         + " AVANT d'écrire un rapport d'audit : appelle read_guidance('normes') — source autoritaire sur "
-        + "hachures vs moletage, profondeurs de filetage et complétude ; ne juge jamais ces points sur l'image seule.",
+        + "hachures vs moletage, profondeurs de filetage et complétude ; ne juge jamais ces points sur l'image seule."
+        + " Cartouche (matière, traitement) : ne conclus JAMAIS « champ vide » d'une capture qui ne montre "
+        + "pas le cartouche — les valeurs API sont dans le dernier audit_drawing (infos.cartouche / "
+        + "infos.cartouche_feuille / infos.props_piece) : cite-les ; traitement incompatible avec la matière "
+        + "(bible §12) = anomalie [BLOQUANT].",
       imageMessage: { role: 'user', content: `(Capture de vue — répondez à partir de celle-ci : ${question}\n${ANALYZE_CHECKLIST})`, images: [dataUrl] },
       capture: dataUrl,
     };

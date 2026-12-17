@@ -41,11 +41,17 @@ _RESERVE = (
 # Checklist renvoyée À CHAQUE audit — le modèle doit la traiter point par point
 # dans son rapport (demande utilisateur v14 : axes, profondeurs de taraudage…).
 _CONTROLE_VISUEL = [
-    "traits d'axe/centre présents sur chaque cylindre, trou et filetage (ISO128)",
-    "une profondeur cotée pour CHAQUE taraudage (ISO6410-1 — une profondeur "
-    "par taraudage, même si les deux ont le même diamètre)",
-    "cartouche complet : cotes, unités, échelle, symbole de projection, "
-    "norme de tolérance (ISO5457)",
+    "axes/centres = long-pointillé sur CHAQUE cylindre/trou/filetage — verdict "
+    "PAR VUE en citant la vue ; la coupe A-A se juge SÉPARÉMENT : centre non "
+    "vu explicitement le long de l'axe du cylindre dans CETTE coupe → « axes "
+    "manquants (Vue en coupe A-A) » [BLOQUANT], jamais hérité des autres vues "
+    "(ISO128)",
+    "profondeur cotée pour CHAQUE taraudage — manquante : [BLOQUANT] (ISO6410-1 "
+    "— une profondeur par taraudage, même si les deux ont le même diamètre)",
+    "cartouche : unités, échelle, symbole de projection, norme de tolérance — "
+    "juger sur les valeurs API (infos.cartouche / infos.cartouche_feuille), "
+    "pas sur la capture ; « matière vide » interdit si l'API la porte "
+    "(ISO5457)",
     "hachures = coupe uniquement, jamais moletage (ISO128 — cf read_guidance "
     "\"normes\", section moletage ISO13444)",
     "aucune redondance d'appel : même filetage/cote répétée sans information "
@@ -662,6 +668,41 @@ If Err.Number = 0 Then
   End If
 End If
 Err.Clear
+' --- proprietes des FEUILLES (certains cartouches y vivent, Treatment !) ---
+Dim sNames, si, cpmS, namesS, snm, sraw, sres
+Err.Clear
+sNames = m.GetSheetNames
+If Err.Number = 0 Then
+  If Not IsEmpty(sNames) Then
+    For si = LBound(sNames) To UBound(sNames)
+      Err.Clear
+      Set cpmS = m.Extension.CustomPropertyManager(CStr(sNames(si)))
+      If Err.Number = 0 Then
+        If Not cpmS Is Nothing Then
+          namesS = cpmS.GetNames
+          If Err.Number = 0 Then
+            If Not IsEmpty(namesS) Then
+              For i = LBound(namesS) To UBound(namesS)
+                Err.Clear
+                snm = namesS(i)
+                sres = ""
+                cpmS.Get3 snm, False, sraw, sres
+                If Err.Number = 0 Then
+                  out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & snm & "|" & sres
+                Else
+                  out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & snm & "|"
+                End If
+                Err.Clear
+              Next
+            End If
+          End If
+        End If
+      End If
+      Err.Clear
+    Next
+  End If
+End If
+Err.Clear
 ' --- proprietes de la configuration active (Matériau y vit) ---
 Dim cm, ac, cfgName, cpmCfg, namesCfg
 Err.Clear
@@ -724,9 +765,9 @@ If partPath <> "" Then
           res = ""
           cpmP.Get3 nm, False, raw, res
           If Err.Number = 0 Then
-            out.WriteLine "PROP|" & nm & "|" & res
+            out.WriteLine "PPROP|" & nm & "|" & res
           Else
-            out.WriteLine "PROP|" & nm & "|"
+            out.WriteLine "PPROP|" & nm & "|"
           End If
           nP = nP + 1
           Err.Clear
@@ -753,9 +794,9 @@ If partPath <> "" Then
                 res = ""
                 cpmPC.Get3 nm, False, raw, res
                 If Err.Number = 0 Then
-                  out.WriteLine "PROP|" & nm & "|" & res
+                  out.WriteLine "PPROP|" & nm & "|" & res
                 Else
-                  out.WriteLine "PROP|" & nm & "|"
+                  out.WriteLine "PPROP|" & nm & "|"
                 End If
                 nP = nP + 1
                 Err.Clear
@@ -878,6 +919,14 @@ End Sub
 """
 
 
+def _write_vbs(path: str, script: str) -> None:
+    """v34 : cscript lit les .vbs en ANSI (codepage système, fr = cp1252).
+    Écrire en UTF-8 mojibakait les chemins non-ASCII (« pièce » → « piÃ¨ce »)
+    et GetOpenDocumentByName échouait — run v33 : PARTFAIL doc introuvable."""
+    with open(path, "w", encoding="cp1252", errors="replace") as fh:
+        fh.write(script)
+
+
 def _vbs_script(ref_diag: dict, out_path: str) -> str:
     """v33 : construit le VBS de diagnostic. Le chemin de la PIÈCE est injecté
     BRUT (anti-slashs simples) — GetOpenDocumentByName compare les chemins
@@ -900,8 +949,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         d = tempfile.mkdtemp(prefix="swdiag_")
         vbs = os.path.join(d, "diag.vbs")
         out = os.path.join(d, "out.txt")
-        with open(vbs, "w", encoding="utf-8") as fh:
-            fh.write(_vbs_script(ref_diag, out))
+        _write_vbs(vbs, _vbs_script(ref_diag, out))
         proc = subprocess.run(
             ["cscript", "//NoLogo", "//B", vbs],
             capture_output=True, timeout=20,
@@ -916,7 +964,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         ann_types: dict[str, int] = {}
         all_texts: list[str] = []
         for ln in lines:
-            parts = ln.split("|", 2)
+            parts = ln.split("|", 3)
             if len(parts) < 2:
                 continue
             kind = parts[0]
@@ -946,6 +994,19 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
                 n_ann += 1
                 tn = parts[2].strip() or "?"
                 ann_types[tn] = ann_types.get(tn, 0) + 1
+            elif kind == "PPROP" and len(parts) == 3:
+                # props de la PIÈCE (v34 : distinctes du dessin)
+                ref_diag.setdefault("props_piece", {})[parts[1]] = parts[2].strip()
+                if not mat_here and parts[2].strip() and re.search(
+                        r"mat.r|material", parts[1], re.I):
+                    mat_here = parts[2].strip()
+            elif kind == "SPROP" and len(parts) == 4:
+                # props de FEUILLE (cartouche lié à la feuille — piègé v34)
+                ref_diag.setdefault("props_feuille", {}).setdefault(
+                    parts[1], {})[parts[2]] = parts[3].strip()
+                if not mat_here and parts[3].strip() and re.search(
+                        r"mat.r|material", parts[2], re.I):
+                    mat_here = parts[3].strip()
             elif kind == "PARTOK":
                 part_diag = f" | pièce: {parts[1] if len(parts) > 1 else 'ok'}"
             elif kind == "PARTFAIL":
@@ -1436,6 +1497,23 @@ def audit_drawing(ctx: Context, path: str = ""):
                 "manuellement » [secondaire] ; ne JAMAIS dire « vide » ou "
                 "« non renseignée »."
             )
+        # v34 : le cartouche doit être LU et PASSÉ AU MODÈLE — piège utilisateur
+        # (Treatment rempli, rapport « champ vide ») : les props API = source.
+        if isinstance(ref_diag, dict):
+            if ref_diag.get("props_plan"):
+                report["infos"]["cartouche"] = ref_diag["props_plan"]
+            if ref_diag.get("props_feuille"):
+                report["infos"]["cartouche_feuille"] = ref_diag["props_feuille"]
+            if ref_diag.get("props_piece"):
+                report["infos"]["props_piece"] = ref_diag["props_piece"]
+            report["infos"]["cartouche_consigne"] = (
+                "Cartouche lu par API (props dessin + feuilles + pièce) : toute "
+                "valeur listée est VRAIE — ne jamais écrire « champ vide » pour "
+                "elle. Traitement/finition vide = normal (jamais finding) ; "
+                "valeur incompatible avec la matière (bible §12) = anomalie "
+                "[BLOQUANT]. Matière absente de l'API : appliquer "
+                "matiere_consigne, jamais « vide »."
+            )
         det = report.setdefault("erreurs_detail", [])
         if vbs_summary and len(det) < 6:
             det.append(vbs_summary)
@@ -1485,7 +1563,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v33"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v34"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:
