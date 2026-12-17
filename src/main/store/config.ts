@@ -101,7 +101,7 @@ export async function loadConfig(): Promise<LLMConfig> {
     const envFallback = loadEnvFallback();
     if (envFallback) {
       console.info(
-        `[Assistant Solidworks Flavien] 使用 .env fallback 配置: protocol=${envFallback.protocol}, model=${envFallback.model}`,
+        `[Alice Solidworks assistante] 使用 .env fallback 配置: protocol=${envFallback.protocol}, model=${envFallback.model}`,
       );
       // P131: take only the CONNECTION from the environment. Returning the env config whole
       // threw away every saved preference (approval mode, disabled tools, context window…),

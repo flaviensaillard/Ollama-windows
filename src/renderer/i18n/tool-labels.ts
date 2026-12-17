@@ -4,7 +4,7 @@
 // from sidecar.list_tools. Unknown / future tools fall back to the raw name.
 // P127: labels for every tool added since P97 (rounded rectangle, slot, polyline, generators,
 // drawing, batch, guidance, search/shell, topology, health, session, workflows).
-// FR: French translation added for the "Assistant Solidworks Flavien" fork.
+// FR: French translation added for the "Alice Solidworks assistante" fork.
 
 import type { LocaleName } from '../../shared/types';
 

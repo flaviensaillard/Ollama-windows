@@ -39,7 +39,7 @@ function createMainWindow(): void {
     minHeight: 600,
     show: false,
     backgroundColor: '#1b1c20',
-    title: 'Assistant Solidworks Flavien',
+    title: 'Alice Solidworks assistante',
     webPreferences: {
       preload: app.isPackaged
         ? path.join(app.getAppPath(), 'dist/preload/preload/index.js')
@@ -100,7 +100,7 @@ app.whenReady().then(async () => {
     const { SW_TOOLS } = require('../shared/sw-tools');
     const cov = checkCoverage(SW_TOOLS);
     if (cov.missing.length > 0) {
-      console.warn('[Assistant Solidworks Flavien] generator coverage incomplete; missing:', cov.missing);
+      console.warn('[Alice Solidworks assistante] generator coverage incomplete; missing:', cov.missing);
     }
     crashLog('generators ok');
   } catch (err) {

@@ -16,7 +16,7 @@ import type { ChatMessage, AgentStep } from '../shared/types';
 
 const ROLE_LABEL: Record<string, { zh: string; en: string; fr: string }> = {
   user: { zh: '用户', en: 'You', fr: 'Vous' },
-  assistant: { zh: 'Assistant Solidworks Flavien', en: 'Assistant Solidworks Flavien', fr: 'Assistant Solidworks Flavien' },
+  assistant: { zh: 'Alice Solidworks assistante', en: 'Alice Solidworks assistante', fr: 'Alice Solidworks assistante' },
   system: { zh: '系统', en: 'System', fr: 'Système' },
   tool: { zh: '工具', en: 'Tool', fr: 'Outil' },
 };
@@ -95,10 +95,10 @@ export function sessionToMarkdown(messages: ChatMessage[], opts: ExportOptions =
   const lc = opts.locale === 'fr' ? 'fr' : opts.locale === 'en' ? 'en' : 'zh';
   const head =
     lc === 'fr'
-      ? [`# Session — Assistant Solidworks Flavien`, '', `Exporté : ${stamp(Date.now())}`, `Messages : ${messages.length}`, '', '---', '']
+      ? [`# Session — Alice Solidworks assistante`, '', `Exporté : ${stamp(Date.now())}`, `Messages : ${messages.length}`, '', '---', '']
       : lc === 'zh'
-        ? [`# Assistant Solidworks Flavien — session`, '', `导出时间：${stamp(Date.now())}`, `消息数：${messages.length}`, '', '---', '']
-        : [`# Assistant Solidworks Flavien session`, '', `Exported: ${stamp(Date.now())}`, `Messages: ${messages.length}`, '', '---', ''];
+        ? [`# Alice Solidworks assistante — session`, '', `导出时间：${stamp(Date.now())}`, `消息数：${messages.length}`, '', '---', '']
+        : [`# Alice Solidworks assistante session`, '', `Exported: ${stamp(Date.now())}`, `Messages: ${messages.length}`, '', '---', ''];
 
   const body = messages
     .filter((m) => m.role !== 'tool')  // tool results already live inside the assistant steps
@@ -119,7 +119,7 @@ export function sessionToMarkdown(messages: ChatMessage[], opts: ExportOptions =
 export function sessionToJSON(messages: ChatMessage[]): string {
   return JSON.stringify(
     {
-      app: 'Assistant Solidworks Flavien',
+      app: 'Alice Solidworks assistante',
       exportedAt: new Date().toISOString(),
       messageCount: messages.length,
       messages: messages.map((m) => ({

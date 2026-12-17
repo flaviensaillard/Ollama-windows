@@ -662,6 +662,39 @@ If Err.Number = 0 Then
   End If
 End If
 Err.Clear
+' --- proprietes de la configuration active (Matériau y vit) ---
+Dim cm, ac, cfgName, cpmCfg, namesCfg
+Err.Clear
+Set cm = m.ConfigurationManager
+Set ac = cm.ActiveConfiguration
+cfgName = ""
+If Err.Number = 0 Then cfgName = ac.Name
+Err.Clear
+If cfgName <> "" Then
+  Set cpmCfg = m.Extension.CustomPropertyManager(cfgName)
+  If Err.Number = 0 Then
+    If Not cpmCfg Is Nothing Then
+      namesCfg = cpmCfg.GetNames
+      If Err.Number = 0 Then
+        If Not IsEmpty(namesCfg) Then
+          For i = LBound(namesCfg) To UBound(namesCfg)
+            Err.Clear
+            nm = namesCfg(i)
+            res = ""
+            cpmCfg.Get3 nm, False, raw, res
+            If Err.Number = 0 Then
+              out.WriteLine "PROP|" & nm & "|" & res
+            Else
+              out.WriteLine "PROP|" & nm & "|"
+            End If
+            Err.Clear
+          Next
+        End If
+      End If
+    End If
+  End If
+End If
+Err.Clear
 ' --- annotations du document ---
 Call WalkAnns(m, "(doc)", out)
 ' --- vues : notes, annotations, textes de cotes ---
@@ -788,10 +821,12 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
             if kind == "PROP" and len(parts) == 3:
                 n_prop += 1
                 nm, val = parts[1], parts[2].strip()
-                if val and not val.startswith("<") and "@" not in val:
+                if not val.startswith("<") and "@" not in val:
+                    # v31 : on stocke aussi les props vides — « scanné mais
+                    # vide » reste visible dans props_plan (comptage honnête).
                     ref_diag.setdefault("props_plan", {})[nm] = val
-                    if (not mat_here and re.search(r"mat.r|material", nm, re.I)
-                            and "@" not in val and not val.startswith("<")):
+                    if not mat_here and val and re.search(
+                            r"mat.r|material", nm, re.I):
                         mat_here = val
             elif kind == "NOTE" and len(parts) == 3:
                 n_note += 1
@@ -865,7 +900,7 @@ def _matiere_from_model(ref) -> tuple[str | None, str]:
                         if re.search(r"mat.r|material|matter|stoff", n, re.I)]
             get3_err = ""
             for nm in dict.fromkeys(("Material", "Matière", "Matiere",
-                                     *mat_like, *names)):
+                                     "Matériau", *mat_like, *names)):
                 try:
                     r = sw_get(cpm, "Get3", nm, False, "", "")
                     if isinstance(r, tuple):
@@ -887,6 +922,47 @@ def _matiere_from_model(ref) -> tuple[str | None, str]:
                         + (f" ({get3_err})" if get3_err else ""))
     except Exception as e:  # noqa: BLE001
         errs.append(f"Extension/CPM: {e}")
+    # v31 : propriétés de la CONFIGURATION active — la capture utilisateur
+    # montre Matériau dans l'onglet « Propriétés de la configuration »
+    # (expression « SW-Matériau@De base@… »), le scan doc seul rend « vide ».
+    cfg_name = ""
+    try:
+        cfg = sw_get(sw_get(ref, "ConfigurationManager"), "ActiveConfiguration")
+        cfg_name = str(sw_get(cfg, "Name") or "")
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"config active: {type(e).__name__}")
+    if cfg_name:
+        try:
+            ext2 = sw_get(ref, "Extension")
+            cpm2 = (sw_get(ext2, "CustomPropertyManager", cfg_name)
+                    if ext2 is not None else None)
+            if cpm2 is not None:
+                r = sw_get(cpm2, "GetNames")
+                nms = ([str(x) for x in r] if isinstance(r, (list, tuple))
+                       else [r] if isinstance(r, str) and r.strip() else [])
+                mat_like = [n for n in nms
+                            if re.search(r"mat.r|material|matter|stoff", n, re.I)]
+                for nm in dict.fromkeys(("Material", "Matière", "Matiere",
+                                         "Matériau", *mat_like, *nms)):
+                    try:
+                        r2 = sw_get(cpm2, "Get3", nm, False, "", "")
+                        if isinstance(r2, tuple):
+                            cands = [x for x in r2 if isinstance(x, str)
+                                     and x.strip()
+                                     and not x.strip().startswith("<")]
+                            cands.sort(key=lambda s: ("@" in s
+                                                      or s.startswith('"')))
+                            if cands:
+                                return (cands[0].strip().strip('"'),
+                                        f"config « {cfg_name} » « {nm} »")
+                        elif (isinstance(r2, str) and r2.strip()
+                              and not r2.startswith("<")):
+                            return (r2.strip().strip('"'),
+                                    f"config « {cfg_name} » « {nm} »")
+                    except Exception as e:  # noqa: BLE001
+                        errs.append(f"Get3 cfg {nm}: {e}")
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"config CPM: {type(e).__name__}: {e}")
     return None, " | ".join(errs) or "inconnu"
 
 
@@ -1298,7 +1374,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v30"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v31"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

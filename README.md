@@ -8,7 +8,7 @@
 
 <h1 align="center">Millwright</h1>
 
-<p align="center">🇫🇷 Fork français de <a href="https://github.com/raylanlin/Millwright">Millwright</a> — interface traduite, nom renommé « Assistant Solidworks Flavien ».</p>
+<p align="center">🇫🇷 Fork français de <a href="https://github.com/raylanlin/Millwright">Millwright</a> — interface traduite, nom renommé « Alice Solidworks assistante ».</p>
 
 <p align="center">
   <strong>Let AI operate SolidWorks — not generate macros.</strong>

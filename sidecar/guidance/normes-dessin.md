@@ -59,6 +59,10 @@ appelé par une désignation — il n'est jamais déduit des hachures.
 - Europe = premier angle historiquement ; lire le symbole, jamais supposer.
 - **Règle atelier** : les plans de cet atelier sont en **premier angle** (européen)
   sauf symbole contraire explicite — ne jamais traiter la disposition en anomalie.
+- **Nommage des vues (premier angle)** : une vue placée à **gauche** de la feuille
+  montre le côté **droit** de la pièce (« vue de droite ») et inversement — nommer
+  par le côté MONTRÉ, pas par la position ; si la vue a un nom (list_drawing_views),
+  utiliser ce nom.
 - L'échelle du plan (ex. 2:1) s'applique au dessin, pas à la pièce.
 
 ---

@@ -87,7 +87,8 @@ test('sw-tools: 至少包含几个关键工具', () => {
 });
 
 // v23 : checklist canonique d'analyze_view (stabilisation des rapports)
-const { ANALYZE_CHECKLIST } = await import('../dist/main/main/llm/prompts.js');
+const { ANALYZE_CHECKLIST, AGENT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } =
+  await import('../dist/main/main/llm/prompts.js');
 test('ANALYZE_CHECKLIST :5 points + sévérités fixes', () => {
   assert.ok(ANALYZE_CHECKLIST.includes("Traits d'axe"));
   assert.ok(ANALYZE_CHECKLIST.includes('Profondeur cotée'));
@@ -97,4 +98,12 @@ test('ANALYZE_CHECKLIST :5 points + sévérités fixes', () => {
   assert.ok(ANALYZE_CHECKLIST.includes('NORMAL sur plastique'));      // v24 : croisillons POM OK
   assert.ok((ANALYZE_CHECKLIST.match(/\[BLOQUANT\]/g) || []).length >= 3);
   assert.ok(ANALYZE_CHECKLIST.includes('moletage'));
+});
+
+// v31 : identité Alice + nommage des vues (premier angle, jamais américain)
+test('v31 identité Alice + nommage des vues', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('Alice'), 'agent: Alice');
+  assert.ok(DEFAULT_SYSTEM_PROMPT.includes('Alice'), 'default: Alice');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('je suis Alice, ton assistante IA Solidworks'), 'intro FR');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });

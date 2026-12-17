@@ -1,6 +1,6 @@
 {
   "name": "assistant-solidworks-flavien",
-  "productName": "Assistant Solidworks Flavien",
+  "productName": "Alice Solidworks assistante",
   "version": "0.2.134",
   "description": "Assistant IA open source pour SolidWorks — parlez à votre CAD.",
   "keywords": [
@@ -61,5 +61,11 @@
     "typescript": "5.3",
     "vite": "^5.0.0",
     "wait-on": "^7.2.0"
+  },
+  "build": {
+    "icon": "assets/icon.ico",
+    "win": {
+      "icon": "assets/icon.ico"
+    }
   }
 }

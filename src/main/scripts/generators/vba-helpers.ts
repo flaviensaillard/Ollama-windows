@@ -62,7 +62,7 @@ ${indented}
 
     Exit Sub
 ErrorHandler:
-    MsgBox "Échec d'exécution : " & Err.Description, vbCritical, "Assistant Solidworks Flavien"
+    MsgBox "Échec d'exécution : " & Err.Description, vbCritical, "Alice Solidworks assistante"
 End Sub
 `;
 }

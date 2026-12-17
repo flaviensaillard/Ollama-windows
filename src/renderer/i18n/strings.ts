@@ -16,7 +16,7 @@ type Dict = Record<string, string>;
 const zh: Dict = {
   // App
   'app.greeting':
-    '你好，我是 Assistant Solidworks Flavien。\n\n先到左下角「设置」配置 AI 服务商，之后用自然语言告诉我要做什么——我会直接调用 SolidWorks 工具执行（画草图、建特征、改尺寸、装配、导出、查询都可以）。\n\n涉及修改模型的操作会先弹出确认卡片，你点「允许」才会执行。',
+    '你好，我是 Alice，你的 SolidWorks AI 助手。\n\n先到左下角「设置」配置 AI 服务商，之后用自然语言告诉我要做什么——我会直接调用 SolidWorks 工具执行（画草图、建特征、改尺寸、装配、导出、查询都可以）。\n\n涉及修改模型的操作会先弹出确认卡片，你点「允许」才会执行。',
   'app.clearChat': '清空对话',
   'app.riskConfirm': '检测到潜在风险：\n\n{issues}\n\n仍要继续执行吗？',
   // Tabs (nav short labels)
@@ -145,7 +145,7 @@ const zh: Dict = {
   'chat.thinkingRound': '正在思考…(第 {round} 轮)',
   // Error banner
   'err.swDown': 'SolidWorks 未连接 — 请确保 SolidWorks 已启动',
-  'err.swElevation': 'SolidWorks 正在运行，但 COM 连接被拒绝 — 请让 Assistant Solidworks Flavien 与 SolidWorks 以相同权限运行（都用管理员，或都不用），然后点「重新连接」',
+  'err.swElevation': 'SolidWorks 正在运行，但 COM 连接被拒绝 — 请让 Alice Solidworks assistante 与 SolidWorks 以相同权限运行（都用管理员，或都不用），然后点「重新连接」',
   'err.reconnect': '重新连接',
   'err.auth': 'API 认证失败 — 请检查 API Key 是否正确',
   'err.rate': 'API 限流 — 请稍后再试',
@@ -195,7 +195,7 @@ const zh: Dict = {
 
 const en: Dict = {
   'app.greeting':
-    "Hi, I'm Assistant Solidworks Flavien.\n\nConfigure an AI provider in Settings (bottom-left), then just tell me what to do — I drive SolidWorks directly through tools (sketching, features, dimensions, assembly, export, queries).\n\nAnything that modifies the model shows a confirmation card first; nothing runs until you approve it.",
+    "Hi, I'm Alice, your SolidWorks AI assistant.\n\nConfigure an AI provider in Settings (bottom-left), then just tell me what to do — I drive SolidWorks directly through tools (sketching, features, dimensions, assembly, export, queries).\n\nAnything that modifies the model shows a confirmation card first; nothing runs until you approve it.",
   'app.clearChat': 'Clear chat',
   'app.riskConfirm': 'Potential risks detected:\n\n{issues}\n\nContinue anyway?',
   'tab.chat': 'Chat',
@@ -315,7 +315,7 @@ const en: Dict = {
   'chat.thinking': 'Thinking…',
   'chat.thinkingRound': 'Thinking… (round {round})',
   'err.swDown': 'SolidWorks not connected — make sure SolidWorks is running',
-  'err.swElevation': 'SolidWorks is running, but the COM connection was refused — run Assistant Solidworks Flavien and SolidWorks at the same privilege level (both as administrator, or neither), then click Reconnect',
+  'err.swElevation': 'SolidWorks is running, but the COM connection was refused — run Alice Solidworks assistante and SolidWorks at the same privilege level (both as administrator, or neither), then click Reconnect',
   'err.reconnect': 'Reconnect',
   'err.auth': 'API authentication failed — check your API key',
   'err.rate': 'Rate limited — please try again later',
@@ -365,7 +365,7 @@ const en: Dict = {
 const fr: Dict = {
   // App
   'app.greeting':
-    "Bonjour, je suis l'Assistant Solidworks Flavien.\n\nConfigurez un fournisseur IA dans les Réglages (en bas à gauche), puis dites-moi simplement ce que vous voulez faire — je pilote SolidWorks directement via des outils (esquisse, fonctions, cotes, assemblage, export, requêtes).\n\nToute modification du modèle affiche d'abord une carte de confirmation ; rien ne s'exécute sans votre approbation.",
+    "Bonjour, je suis Alice, ton assistante IA Solidworks.\n\nConfigurez un fournisseur IA dans les Réglages (en bas à gauche), puis dites-moi simplement ce que vous voulez faire — je pilote SolidWorks directement via des outils (esquisse, fonctions, cotes, assemblage, export, requêtes).\n\nToute modification du modèle affiche d'abord une carte de confirmation ; rien ne s'exécute sans votre approbation.",
   'app.clearChat': 'Vider la discussion',
   'app.riskConfirm': 'Risques potentiels détectés :\n\n{issues}\n\nContinuer quand même ?',
   // Tabs (nav short labels)
@@ -494,7 +494,7 @@ const fr: Dict = {
   'chat.thinkingRound': 'Réflexion en cours… (itération {round})',
   // Error banner
   'err.swDown': 'SolidWorks non connecté — vérifiez que SolidWorks est lancé',
-  'err.swElevation': "SolidWorks est en cours d'exécution, mais la connexion COM a été refusée — lancez Assistant Solidworks Flavien et SolidWorks avec les mêmes privilèges (tous deux en administrateur, ou aucun), puis cliquez sur « Reconnecter »",
+  'err.swElevation': "SolidWorks est en cours d'exécution, mais la connexion COM a été refusée — lancez Alice Solidworks assistante et SolidWorks avec les mêmes privilèges (tous deux en administrateur, ou aucun), puis cliquez sur « Reconnecter »",
   'err.reconnect': 'Reconnecter',
   'err.auth': "Échec de l'authentification API — vérifiez votre clé API",
   'err.rate': 'Limite de débit API — réessayez plus tard',

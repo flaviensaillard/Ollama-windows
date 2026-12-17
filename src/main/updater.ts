@@ -53,7 +53,7 @@ function emit(ev: any): void {
 export function enabled(): boolean {
   return app.isPackaged && process.platform === 'win32' && process.env.MILLWRIGHT_NO_UPDATE !== '1'
     // zip-extracted installs have no uninstaller registry entry → electron-updater's NSIS path cannot apply
-    && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Assistant Solidworks Flavien.exe'));
+    && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Alice Solidworks assistante.exe'));
 }
 
 function toInfo(u: EUInfo): UpdateInfo {

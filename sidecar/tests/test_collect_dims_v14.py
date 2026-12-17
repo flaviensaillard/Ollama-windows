@@ -372,6 +372,47 @@ def test_matiere_getnames_tuple():
     assert "Matériau" in diag
 
 
+# ---------- v31 : Matériau en propriété DE CONFIGURATION ----------
+
+def test_matiere_config_scope():
+    """Matériau vit en propriété de configuration (onglet « Propriétés de la
+    configuration » — capture utilisateur) : le scan doc seul ne suffit pas."""
+
+    class _CfgName:
+        Name = "De base"
+
+    class _CfgMgr:
+        ActiveConfiguration = _CfgName()
+
+    class _CpmCfg:
+        def GetNames(self):
+            return ("Matériau",)
+
+        def Get3(self, nm, cached, v, r):
+            if nm == "Matériau":
+                return (True, '"POM C"', "POM C")
+            return (False, "", "")
+
+    class _CpmDoc:
+        def GetNames(self):
+            return ("Client", "Titre affaire")
+
+        def Get3(self, nm, cached, v, r):
+            return (False, "", "")
+
+    class _Ext:
+        def CustomPropertyManager(self, cfg):
+            return _CpmDoc() if cfg == "" else _CpmCfg()
+
+    class _M:
+        ConfigurationManager = _CfgMgr()
+        Extension = _Ext()
+
+    val, diag = A._matiere_from_model(_M())
+    assert val == "POM C"
+    assert "config" in diag
+
+
 # ---------- v30 : lecture structurale des symboles ----------
 def test_symboles_des_textes():
     texts = ["[Vue1] Ø5.5", "[Vue2] M5x0.8", "[Vue3]10", "[Vue4] M5x0.8 prof.12"]

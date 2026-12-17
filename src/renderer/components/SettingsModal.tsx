@@ -616,7 +616,7 @@ export function SettingsModal({
         {/* About — P129: app version + auto-update availability */}
         <label style={labelStyle}>{tr('settings.about')}</label>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
-          <span>Assistant Solidworks Flavien v{ver?.version ?? '…'}</span>
+          <span>Alice Solidworks assistante v{ver?.version ?? '…'}</span>
           {ver?.updatesEnabled ? (
             <button
               onClick={() => window.api.update.check()}
