@@ -160,6 +160,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v22.patch
 
+      - name: fix-audit-v23 (checklist canonique + severites fixes)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v23.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
