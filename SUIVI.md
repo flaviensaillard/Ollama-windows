@@ -3,17 +3,18 @@
 > **But** : ce fichier rend les « resets de conteneur » non-events.
 > Tout état important est sur GitHub ; la recette ci-dessous restaure en ~1 min.
 
-## État courant (2026-12-17)
+## État courant (2026-12-15)
 
-- **Version livrée** : `audit-v32` (étape36) — build **50092801031** ✓ (Matériau lu via VBS sur la PIÈCE + auto-contrôle redondance énumératif)
+- **Version livrée** : `audit-v33` (étape37) — build **50106888546** ✓ (chemin pièce BRUT dans le VBS + marqueurs PARTOK/PARTFAIL + axes par vue + noms de vues sans positionnel)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
-- **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
-- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **36 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v32) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
+- **Gates** : pytest **128/128**, `tsc` **0**, `npm test` **216/0**, `build` ✓
+- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `f61ba2f`)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **37 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v33) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v33 | Fix run v32 : chemin pièce **brut** dans le VBS (doublage = GetOpenDocumentByName introuvable →0 prop) + `PARTOK/PARTFAIL` dans le résumé ; prompt **AXES = PER-VUE** (« présent » doit citer la vue + centre, coupe A-A jugée séparément) + **VIEW LABELS** (interdiction « vue de gauche/droite », noms SW verbatim) | 50106888546 ✓ |
 | v32 | VBS scanne les props de la PIÈCE (Get3 python = DISP_E_TYPEMISMATCH, out-params ByRef) → Matériau/POM C lu ; prompt : énumération des désignations vue par vue avant de conclure sur la redondance | 50092801031 ✓ |
 | v31 | **Alice** : renommage « Alice Solidworks assistante » (yml+src+i18n), icône/logo, persona (« je suis Alice… »), règle vues premier angle, Matériau config-scope (VBS+python) | 50085392154 ✓ |
 | v30 | infos.symboles_cotes (Ø/filetage structurels) + infos.ann_types (histogramme → axes) | 50058778559 ✓ |
@@ -46,6 +47,9 @@
 12. **Logs CI = signatures Azure ~10 min (EOF)** — pour diagnostiquer, émettre `echo "::error title=X::…"` dans les steps et lire via `gh api .../check-runs/<id>/annotations` (fiable).
 13. **`Get3` python = DISP_E_TYPEMISMATCH** (out-params ByRef en dispatch dynamique pywin32) — JAMAIS lu en conditions réelles ; les mocks de tests le masquaient (v25–v31). Le canal qui marche = VBS (`cpm.Get3 nm, False, raw, res` natif) — et il doit viser la PIÈCE (GetOpenDocumentByName + config active), pas seulement le dessin.
 14. **Redondance de filetage = canal vision unique** (0 textes cote/annotations en VBS) → prompt impose l'énumération « une ligne par vue » avant de conclure (run v29 = détectée, v30/v31 = ratée sans énumération).
+15. **Wipe #5** (2026-12-15) : re-provision (HEAD = base, tout untracked, Millwright vidé) — recovery = `fetch` + `reset --hard origin/arena/…` + re-clone millwright-dev + pip/npm/`path.txt` → ~15 min, tout vert (128/128, 216/216).
+16. **Step `git apply` sans `working-directory: millwright-src`** = patch lu hors checkout CI (« file not found » au step fautif, log job tronqué) — diagnostique : rejouer la chaîne en local (clone `flaviensaillard/Millwright@master` + apply dans l'ordre du YAML).
+17. **Antislashs des templates VBS** : le chemin de SORTIE est doublé (toléré par CreateTextFile) mais le chemin de la PIÈCE doit rester **brut** — GetOpenDocumentByName compare littéralement (doublage = Nothing + OpenDoc échoue, bloc pièce silencieux à0 prop). Le résumé expose `part_diag` : la prochaine run dira `part: pièce N props, cfg=…` ou `pièce: ÉCHEC (…)`. Tests : `chr(92)` dans le test = zéro ambiguïté d'échappement.
 
 ## Recette de recovery (conteneur re-provisionné)
 
