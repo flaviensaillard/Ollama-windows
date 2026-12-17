@@ -17,6 +17,28 @@
 
 ## Journal
 
+### 2026-12-15 — v36 : For Each + DBG TypeName + échelle ScaleDecimal
+
+- **Run v35 analysé (preuve reçue)** : `brut: PROP|| ⏎ PROP|| ⏎ PPROP||` →
+  les lignes sortent **sans nom** malgré la copie ByRef → `nm = names(i)` rend
+  vide/Null à l'exécution. **Bonne nouvelle** : les4 verdicts finals du modèle
+  sont TOUS justes (matière consigne ✓, profondeur ✓, axes coupe A-A ✓,
+  Ø ext/longueur ✓) et `cartouche_etat` a éliminé le faux « à compléter ».
+- **Boucles props réécrites en `For Each` + `CStr(nm)`** (pattern officiel
+  SW pour GetNames) avec garde `IsNull/IsEmpty` — index `names(i)` banni
+  (test d'interdiction).
+- **Lignes `DBG|…|tn=TypeName(nm)|nm=…`** émises par bloc (doc/cfg/pièce×2/
+  feuille) → résumé `|| dbg: …` : la prochaine run montre le TYPE réel des
+  éléments lus (String vide ? Null ? autre ?) — décision finale dessus.
+- **Échelle** : `v.Scale` n'existe pas (VSCALE jamais arrivé) → canal prouvé
+  `list_drawing_views` = `GetCurrentSheet().GetViews()` + **`ScaleDecimal`** →
+  `infos.echelle_vues`.
+- **Unités** : tuple brut `(0, 1, 0, 2, 0)` (run v35) n'est PAS un entier →
+  clé **absente** plutôt que trompeuse.
+- Millwright **`c6150a5`**, patch247 L, étape40, build **`50164316719` ✓**
+  (exe 115 442 806 B / zip 149 305 551 B) ; gates pytest **130/130**,
+  npm **218/218**, tsc 0.
+
 ### 2026-12-15 — v35 : {"": ""} — Get3 ByRef + échantillon brut + échelle/unités
 
 - **Run v34 analysé** : `pièce: 15 props, cfg=Default` ✓ (ANSI OK), axes
