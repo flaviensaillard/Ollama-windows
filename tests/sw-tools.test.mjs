@@ -85,3 +85,16 @@ test('sw-tools: 至少包含几个关键工具', () => {
     assert.ok(names.has(r), `缺少关键工具: ${r}`);
   }
 });
+
+// v23 : checklist canonique d'analyze_view (stabilisation des rapports)
+const { ANALYZE_CHECKLIST } = await import('../dist/main/main/llm/prompts.js');
+test('ANALYZE_CHECKLIST :5 points + sévérités fixes', () => {
+  assert.ok(ANALYZE_CHECKLIST.includes("Traits d'axe"));
+  assert.ok(ANALYZE_CHECKLIST.includes('Profondeur cotée'));
+  assert.ok(ANALYZE_CHECKLIST.includes('Cartouche complet'));
+  assert.ok(ANALYZE_CHECKLIST.includes('Longueur totale'));
+  assert.ok(ANALYZE_CHECKLIST.includes('PARALLÈLES'));
+  assert.ok((ANALYZE_CHECKLIST.match(/\[BLOQUANT\]/g) || []).length === 4);
+  assert.ok(ANALYZE_CHECKLIST.includes('[secondaire]'));
+  assert.ok(ANALYZE_CHECKLIST.includes('moletage'));
+});

@@ -430,9 +430,15 @@ def _detail_cotes_vides(report: dict, features: list, feat_stats: dict) -> None:
     details = report.setdefault("erreurs_detail", [])
     if len(details) >= 6:
         return
+    dd_lues = int(feat_stats.get("dd_lues", 0) or 0)
+    if dd_lues:
+        cause = (f"GetFirstDisplayDimension rendu sur {dd_lues} features mais "
+                 "GetDimension2/GetDimension n'a rien livré")
+    else:
+        cause = "GetFirstDisplayDimension vide partout"
     details.append(
-        f"cotes modèle :0/{len(features)} lues — GetFirstDisplayDimension "
-        f"vide (sonde dd: {feat_stats}) — repli EquationMgr "
+        f"cotes modèle :0/{len(features)} lues — {cause} "
+        f"(sonde dd: {feat_stats}) — repli EquationMgr "
         f"{'actif' if any(f.get('type') == 'equations' for f in features) else 'sans effet'}"
     )
 
@@ -866,7 +872,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v22"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v23"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

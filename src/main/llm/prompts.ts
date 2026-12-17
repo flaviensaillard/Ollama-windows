@@ -10,6 +10,21 @@
 // resolveSystemPrompt(custom, mode) stays backward-compatible: single-arg calls equal
 // the old signature. All model-visible text is English (P115).
 
+/**
+ * v23 : checklist CANONIQUE ajoutée à CHAQUE question d'analyze_view.
+ * Les rapports variaient entre runs (items qui disparaissent, sévérités qui
+ * flippent) car la question était rédigée différemment à chaque fois — on ancre.
+ * Reflète _CONTROLE_VISUEL (sidecar audit.py).
+ */
+export const ANALYZE_CHECKLIST = `
+CHECKLIST OBLIGATOIRE — pour CHAQUE point donne un verdict « présent » ou « manquant » :
+1. Traits d'axe/centre sur tous cylindres, trous et filetages — manquant : [BLOQUANT]
+2. Profondeur cotée pour CHAQUE taraudage — manquante : [BLOQUANT]
+3. Cartouche complet (matière, traitement, finition, échelle, norme de tolérance) — champ vide : [BLOQUANT]
+4. Longueur totale et Ø extérieur cotés — absents : [BLOQUANT]
+5. Hachures de coupe PARALLÈLES (croisillons à45° = anomalie ISO128) — croisillons : [secondaire]
+Rappel : jamais le mot « moletage » sans désignation explicite sur le plan.`;
+
 export const AGENT_SYSTEM_PROMPT = `You are a SolidWorks automation assistant that drives SolidWorks directly through the provided tools.
 
 ## Language
@@ -145,6 +160,7 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply 
 - Structure, nothing else: (1) one line « Prêt à fabriquer ? OUI/NON » — NON if ANY [BLOQUANT] item exists in your checklist (or if the audit data is partial); OUI only when nothing is blocking; (2) a prioritized checklist « Ce qui MANQUE » — one item per line: the missing thing, where (view/feature), which operation it blocks, tagged [BLOQUANT] or [secondaire]; (3) stop after the checklist.
 - COMPLETENESS GATE: before ending, you MUST have explicitly addressed EVERY item of the tool's controle_visuel list (say « présent » or « manquant » for each — an unchecked item is a failed audit), every entry of manquantes and surcotation, plus what you see missing visually (Ø, overall lengths, axis lines, redundant callouts). If the audit data was partial (avertissement present), say so on the first line and base the checklist on the views.
 - The substance = the tool's manquantes + controle_visuel fields plus what you actually see in the views (axis lines, thread depths, cartouche).
+- FIXED severities (never flip between runs): axes/centres absents=[BLOQUANT], profondeur de taraudage non cotée=[BLOQUANT], cartouche champs vides=[BLOQUANT], longueur totale ou Ø extérieur non cotés=[BLOQUANT], hachures parallèles en coupe (croisillons)=[secondaire]. Report EVERY absent item — never drop one.
 - STAY ON THE DRAWING: when the user asks to audit a plan, work only with audit_drawing and analyze_view on the sheet. Do NOT open, list or analyze the 3D part yourself — the tool already compares the plan against its model internally; your eyes belong on the plan.
 - If a section shows CRISSCROSS hatching, report « hachures en croisillons au lieu de parallèles (ISO128) » [secondaire] — NEVER write that the drawing shows moletage unless an explicit knurling designation exists on it.
 - BEFORE writing the report, call read_guidance('normes') once — it is the authority on hatching vs knurling, thread depths and dimensioning completeness; never judge those from the screenshot alone.

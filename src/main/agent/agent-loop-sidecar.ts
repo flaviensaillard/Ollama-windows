@@ -30,6 +30,7 @@ import { truncateMessages } from '../llm/context-window';
 import { withRetry } from './retry';
 import { analyzeImage } from '../llm/vision';
 import { stripThinking } from '../llm/thinking';
+import { ANALYZE_CHECKLIST } from '../llm/prompts';
 import type { LLMResponse } from '../../shared/types';
 import { lintMacro, formatLintIssues } from '../scripts/macro-lint';
 import { validateScript } from '../scripts/sanitizer';
@@ -700,13 +701,13 @@ async function handleAnalyzeView(
     opts.onEvent?.({ type: 'image' });
     if (reused) {
       // The image is already in history from the earlier call — just steer the model to it
-      return { resultText: `Répondez en vous référant à la capture de vue précédente : ${question}`, capture: dataUrl };
+      return { resultText: `Répondez en vous référant à la capture de vue précédente : ${question}\n${ANALYZE_CHECKLIST}`, capture: dataUrl };
     }
     return {
       resultText: "Capture de la vue actuelle effectuée ; l'image est dans le message suivant, continuez à partir d'elle."
         + " AVANT d'écrire un rapport d'audit : appelle read_guidance('normes') — source autoritaire sur "
         + "hachures vs moletage, profondeurs de filetage et complétude ; ne juge jamais ces points sur l'image seule.",
-      imageMessage: { role: 'user', content: `(Capture de vue — répondez à partir de celle-ci : ${question})`, images: [dataUrl] },
+      imageMessage: { role: 'user', content: `(Capture de vue — répondez à partir de celle-ci : ${question}\n${ANALYZE_CHECKLIST})`, images: [dataUrl] },
       capture: dataUrl,
     };
   }
@@ -716,7 +717,7 @@ async function handleAnalyzeView(
   // image (and, with recapture:false, keep asking about the same snapshot).
   if (opts.visionConfig) {
     try {
-      const raw = await analyzeImage({ question, imageDataUrl: dataUrl, config: opts.visionConfig, signal: opts.signal });
+      const raw = await analyzeImage({ question: `${question}\n${ANALYZE_CHECKLIST}`, imageDataUrl: dataUrl, config: opts.visionConfig, signal: opts.signal });
       const desc = stripThinking(raw) || raw;  // P50: vision models emit <think> too
       opts.onEvent?.({ type: 'image' });
       const tag = reused ? '[Analyse visuelle · même capture]' : '[Analyse visuelle]';
