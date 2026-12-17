@@ -778,6 +778,8 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
         lines = open(out, encoding="cp1252", errors="replace").read().splitlines()
         n_note = n_prop = n_ann = n_dd = 0
         mat_here = None
+        ann_types: dict[str, int] = {}
+        all_texts: list[str] = []
         for ln in lines:
             parts = ln.split("|", 2)
             if len(parts) < 2:
@@ -793,22 +795,32 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
                         mat_here = val
             elif kind == "NOTE" and len(parts) == 3:
                 n_note += 1
+                all_texts.append(parts[2])
                 item = f"[{parts[1]}] {parts[2]}"
                 if item not in plan_texts and len(plan_texts) < 80:
                     plan_texts.append(item)
             elif kind == "DDTEXT" and len(parts) == 3:
                 n_dd += 1
+                all_texts.append(parts[2])
                 item = f"[{parts[1]}] {parts[2]}"
                 if item not in plan_texts and len(plan_texts) < 80:
                     plan_texts.append(item)
             elif kind == "ANN" and len(parts) == 3:
                 n_ann += 1
+                tn = parts[2].strip() or "?"
+                ann_types[tn] = ann_types.get(tn, 0) + 1
             elif kind == "ERR":
                 return f"VBS: {parts[1]}"
         if mat_here:
             ref_diag["matiere_plan"] = mat_here
+        if ann_types:
+            ref_diag["ann_types"] = dict(sorted(ann_types.items(),
+                                                key=lambda kv: -kv[1])[:12])
+        if all_texts:
+            ref_diag["symboles"] = _symboles_des_textes(all_texts)
         return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
-                f"{n_ann} annotations")
+                f"{n_ann} annotations"
+                + (f", types: {ref_diag['ann_types']}" if ann_types else ""))
     except subprocess.TimeoutExpired:
         return "VBS: timeout20s"
     except Exception as e:  # noqa: BLE001
@@ -883,6 +895,16 @@ _MATERIAL_TOKENS = (
     "PMMA", "PC ", "POM-C", "POM C", "Acier", "Inox", "Aluminium", "Alu ",
     "Laiton", "Bronze", "Fonte", "PVC", "PEI", "PPSU",
 )
+
+
+def _symboles_des_textes(texts: list[str]) -> dict:
+    """v30 : lecture STRUCTURELLE des symboles dans les textes de cotes/notes —
+    Ø présent/absent tranché sans l'image (run v29 : le visionnel a déclaré
+    « Ø coté » à tort)."""
+    dia = sum(1 for t in texts if ("Ø" in t or "⌀" in t))
+    threads = sorted({m.group(0).replace(" ", "").replace("×", "x").replace(",", ".")
+                      for t in texts for m in _THREAD_RE.finditer(t)})
+    return {"diameter": dia, "filetage": threads}
 
 
 def _matiere_dans_textes(plan_texts: list[str]) -> str | None:
@@ -1212,6 +1234,10 @@ def audit_drawing(ctx: Context, path: str = ""):
                     ref_diag["matiere"] = f"{mat_txt} (lu dans les textes du plan)"
         if not report_matiere and isinstance(ref_diag, dict) and ref_diag.get("matiere_plan"):
             report_matiere = str(ref_diag["matiere_plan"])
+        if isinstance(ref_diag, dict) and ref_diag.get("symboles"):
+            report["infos"]["symboles_cotes"] = ref_diag["symboles"]
+        if isinstance(ref_diag, dict) and ref_diag.get("ann_types"):
+            report["infos"]["ann_types"] = ref_diag["ann_types"]
         if report_matiere:
             report["infos"]["matiere_modele"] = report_matiere
         elif isinstance(ref_diag, dict) and (ref_diag.get("matiere")
@@ -1272,7 +1298,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v29"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v30"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

@@ -370,3 +370,16 @@ def test_matiere_getnames_tuple():
     # tri : la valeur résolue (sans @) prime sur l'expression brute
     assert val == "POM C"
     assert "Matériau" in diag
+
+
+# ---------- v30 : lecture structurale des symboles ----------
+def test_symboles_des_textes():
+    texts = ["[Vue1] Ø5.5", "[Vue2] M5x0.8", "[Vue3]10", "[Vue4] M5x0.8 prof.12"]
+    s = A._symboles_des_textes(texts)
+    assert s["diameter"] == 1
+    assert "M5x0.8" in s["filetage"]
+
+
+def test_symboles_absents():
+    s = A._symboles_des_textes(["[Vue1]10", "[Vue2]5"])
+    assert s["diameter"] == 0 and s["filetage"] == []
