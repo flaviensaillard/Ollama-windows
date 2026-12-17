@@ -17,6 +17,32 @@
 
 ## Journal
 
+### 2026-12-15 — v42 : le matériau de l'ARBRE (idée utilisateur) + run v41 analysé
+
+- **Run v41** : protocole ✓ (guidance → audit →2 captures → synthèse),
+  **v40 prouvé en prod** (`DBG|doc|tn=String|nm=SWFormatSize` = le corps de
+  boucle s'exécute, PPROP lus), bannière v41 visible ✓ — MAIS le modèle
+  rédige quand même « Matière non renseignée [BLOQUANT] » (interdit par la
+  règle !) : `props_piece` montre **`Matériau:""` = prop custom VIDE**.
+- **Idée utilisateur** : la pièce est toujours au même endroit, même nom que
+  le plan → l'ouvrir et lire les props + **le matériau dans l'arbre**.
+  - le repli chemin **existe déjà** (vues → dépendances → `same_stem_in_folder`
+    « fichier homonyme dans le dossier ») — le run prouve la pièce ouverte
+    (pdoc=11) ;
+  - **Finition/Traitement** : déjà lus (vides = normal, bible §12) ;
+  - **le matériau de l'arbre** vit en prop **SYSTÈME `SW-Matériau[ @config ]`**
+    que `GetNames` **ne liste jamais** → **jamais lu** d'où le trou.
+- **v42** : lecture EXPLICITE (bloc pièce VBS) de `SW-Matériau` / `SW-Material`
+  × (portée doc + portée config) + formes `@cfgP` — sortie `PPROP|SW-Matériau|POM C`
+  → regex mat_here (`mat.r`) → `matiere_plan` → **`infos.cartouche["matière"]`**
+  = FACT (chaine v41 complète). `sysE` Dimé (leçon v40).
+- Tests : `test_v42_matiere_arbre_sw_matierau` → pytest **133/133**,
+  npm **222/222**, tsc0, build ✓.
+- millwright `858e37f` (46 commits) · root `b4a1938` · étape46 · patch134 L ·
+  **build `50184479565` → success**.
+- Prochain run attendu : `props_piece` contient `SW-Matériau: POM C` →
+  `infos.cartouche.matière = "POM C"` → « Matière : POM C — présent ».
+
 ### 2026-12-15 — v41 : la matière = un champ du cartouche comme les autres
 
 - **Question utilisateur** : « le modèle voit tout le cartouche sauf la
