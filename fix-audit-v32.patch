@@ -1,0 +1,182 @@
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 1dc4853..19065de 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -695,6 +695,84 @@ If cfgName <> "" Then
+   End If
+ End If
+ Err.Clear
++' --- proprietes de la PIECE (Matériau vit en configuration de la piece ;
++'     le scan ci-dessus ne voit que le dessin) ---
++Dim partPath, partDoc, drawTitle, openedPart, cpmP, namesP, cfgP, acP, cpmPC, namesPC
++partPath = "{partpath}"
++openedPart = False
++Set partDoc = Nothing
++If partPath <> "" Then
++  Err.Clear
++  Set partDoc = sw.GetOpenDocumentByName(partPath)
++  Err.Clear
++  If partDoc Is Nothing Then
++    Err.Clear
++    Set partDoc = sw.OpenDoc(partPath, 1)
++    If Err.Number = 0 Then openedPart = True
++    Err.Clear
++  End If
++  If Not partDoc Is Nothing Then
++    Err.Clear
++    Set cpmP = partDoc.Extension.CustomPropertyManager("")
++    namesP = cpmP.GetNames
++    If Err.Number = 0 Then
++      If Not IsEmpty(namesP) Then
++        For i = LBound(namesP) To UBound(namesP)
++          Err.Clear
++          nm = namesP(i)
++          res = ""
++          cpmP.Get3 nm, False, raw, res
++          If Err.Number = 0 Then
++            out.WriteLine "PROP|" & nm & "|" & res
++          Else
++            out.WriteLine "PROP|" & nm & "|"
++          End If
++          Err.Clear
++        Next
++      End If
++    End If
++    Err.Clear
++    cfgP = ""
++    Set acP = Nothing
++    Err.Clear
++    Set acP = partDoc.ConfigurationManager.ActiveConfiguration
++    If Err.Number = 0 Then cfgP = acP.Name
++    Err.Clear
++    If cfgP <> "" Then
++      Set cpmPC = partDoc.Extension.CustomPropertyManager(cfgP)
++      If Err.Number = 0 Then
++        If Not cpmPC Is Nothing Then
++          namesPC = cpmPC.GetNames
++          If Err.Number = 0 Then
++            If Not IsEmpty(namesPC) Then
++              For i = LBound(namesPC) To UBound(namesPC)
++                Err.Clear
++                nm = namesPC(i)
++                res = ""
++                cpmPC.Get3 nm, False, raw, res
++                If Err.Number = 0 Then
++                  out.WriteLine "PROP|" & nm & "|" & res
++                Else
++                  out.WriteLine "PROP|" & nm & "|"
++                End If
++                Err.Clear
++              Next
++            End If
++          End If
++        End If
++      End If
++    End If
++    Err.Clear
++    If openedPart Then
++      Err.Clear
++      drawTitle = m.GetTitle
++      If InStrRev(drawTitle, ".") > 1 Then drawTitle = Left(drawTitle, InStrRev(drawTitle, ".") - 1)
++      sw.ActivateDoc drawTitle
++      Err.Clear
++    End If
++  End If
++End If
++Err.Clear
+ ' --- annotations du document ---
+ Call WalkAnns(m, "(doc)", out)
+ ' --- vues : notes, annotations, textes de cotes ---
+@@ -799,8 +877,11 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+         d = tempfile.mkdtemp(prefix="swdiag_")
+         vbs = os.path.join(d, "diag.vbs")
+         out = os.path.join(d, "out.txt")
++        part_vbs = str(ref_diag.get("chemin") or "").replace("\\", "\\\\").replace('"', '""')
+         with open(vbs, "w", encoding="utf-8") as fh:
+-            fh.write(_VBS_DIAG.replace("{path}", out.replace("\\", "\\\\")))
++            fh.write(_VBS_DIAG
++                     .replace("{partpath}", part_vbs)
++                     .replace("{path}", out.replace("\\", "\\\\")))
+         proc = subprocess.run(
+             ["cscript", "//NoLogo", "//B", vbs],
+             capture_output=True, timeout=20,
+@@ -1299,6 +1380,10 @@ def audit_drawing(ctx: Context, path: str = ""):
+         vbs_summary = _vbs_enrich(plan_texts, ref_diag)
+         if vbs_summary and ref_diag.get("matiere_plan") and not report_matiere:
+             report_matiere = str(ref_diag["matiere_plan"])
++            # v32 : la valeur lue remplace le diagnostic « non lue (…) » —
++            # sinon la règle prompt sur modele_ref.matiere impose encore
++            # « à confirmer » malgré matiere_modele présent.
++            ref_diag["matiere"] = report_matiere
+ 
+         report = analyze(dims, features, model_kind=model_kind)
+         if not report_matiere:
+@@ -1310,6 +1395,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+                     ref_diag["matiere"] = f"{mat_txt} (lu dans les textes du plan)"
+         if not report_matiere and isinstance(ref_diag, dict) and ref_diag.get("matiere_plan"):
+             report_matiere = str(ref_diag["matiere_plan"])
++            ref_diag["matiere"] = report_matiere
+         if isinstance(ref_diag, dict) and ref_diag.get("symboles"):
+             report["infos"]["symboles_cotes"] = ref_diag["symboles"]
+         if isinstance(ref_diag, dict) and ref_diag.get("ann_types"):
+@@ -1374,7 +1460,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v31"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v32"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index 4522e80..435f7da 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -372,6 +372,20 @@ def test_matiere_getnames_tuple():
+     assert "Matériau" in diag
+ 
+ 
++# ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
++
++def test_v32_vbs_scanne_la_piece():
++    """Get3 python = DISP_E_TYPEMISMATCH (out-params ByRef en dispatch
++    dynamique — les mocks v25+ le masquaient) : le VBS est le canal qui
++    fonctionne, il doit aller chercher Matériau sur la pièce (config active)."""
++    assert "{partpath}" in A._VBS_DIAG
++    assert "GetOpenDocumentByName" in A._VBS_DIAG
++    assert "partDoc.ConfigurationManager.ActiveConfiguration" in A._VBS_DIAG
++    import inspect
++    src = inspect.getsource(A._vbs_enrich)
++    assert '{partpath}' in src and 'chemin' in src
++
++
+ # ---------- v31 : Matériau en propriété DE CONFIGURATION ----------
+ 
+ def test_matiere_config_scope():
+diff --git a/src/main/llm/prompts.ts b/src/main/llm/prompts.ts
+index e7b7a22..b06d35f 100644
+--- a/src/main/llm/prompts.ts
++++ b/src/main/llm/prompts.ts
+@@ -170,6 +170,7 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply
+   - infos.matiere_consigne present (or modele_ref.matiere starting with « non lue ») → the API could not READ the property (NOT the same as empty!): follow the banner — write « Matière : à confirmer manuellement » [secondaire], NEVER « matière non renseignée » or « champ Material vide » [BLOQUANT].
+   - The avertissement (audit PARTIEL) is a CAVEAT about audit coverage, not a defect of the drawing — mention it as a limit, do not list it among the plan's [BLOQUANT] missing items.
+   - surcotation entry type=redondance_appel (same thread callout on several views) → you MUST report it as surcotation [secondaire] — do not miss it.
++  - REDUNDANCY SELF-CHECK (thread callouts): callouts are VISION-ONLY (the structural data has no thread texts) — before concluding, enumerate in your reasoning EVERY thread/size designation you can read, one line per view (ex. « M5×0.8 — vue de mise en plan1 », « M5×0.8 — Vue en coupe A-A »). The SAME designation on 2+ views with no extra information (no added depth, no new size) = surcotation [secondaire] — report it naming BOTH views. Never skip a repetition because it looks normal, and never wait for structural data to flag it.
+ - MANQUE discipline: list an item ONLY with positive evidence it is absent (structural data, or clearly unseen in the capture). Items that are PRESENT must never appear under MANQUE.
+ - infos.symboles_cotes is STRUCTURAL truth about dimension symbols: diameter=0 → « Ø extérieur non coté » [BLOQUANT] whatever the image seems to show; diameter>0 → name the value you see. For « longueur totale »: only write « cotés » if you can cite the actual overall dimension (its value); if you cannot name it → treat as missing [BLOQUANT] or « non vérifié » — never a vague « visibles sur les vues ».
+ - infos.ann_types lists drawing annotation type names (from the VBS scan) — use it to corroborate axes/centerlines (a centerline-related type with count>0 = axes present).
+diff --git a/tests/sw-tools.test.mjs b/tests/sw-tools.test.mjs
+index b0fcf41..9f9b49e 100644
+--- a/tests/sw-tools.test.mjs
++++ b/tests/sw-tools.test.mjs
+@@ -107,3 +107,10 @@ test('v31 identité Alice + nommage des vues', () => {
+   assert.ok(AGENT_SYSTEM_PROMPT.includes('je suis Alice, ton assistante IA Solidworks'), 'intro FR');
+   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
+ });
++
++// v32 : la redondance de filetage est vision-only — énumération obligatoire
++test('v32 auto-contrôle redondance : énumérer les désignations vue par vue', () => {
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('REDUNDANCY SELF-CHECK'), 'règle présente');
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('VISION-ONLY'), 'canal assumé');
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('naming BOTH views'), 'exiger les 2 vues');
++});

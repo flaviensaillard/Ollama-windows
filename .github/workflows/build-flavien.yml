@@ -203,6 +203,10 @@ jobs:
         working-directory: millwright-src
         shell: bash
         run: git apply ../fix-audit-v31.patch
+      - name: "fix-audit-v32 (VBS lit la pièce — Matériau + auto-contrôle redondance)"
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v32.patch
 
       - name: Logo Alice (icône + logo sidebar)
         run: |
