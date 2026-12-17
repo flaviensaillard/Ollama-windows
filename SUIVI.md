@@ -5,16 +5,17 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v23` (étape27) — build **50020266221** (en cours → voir plus bas)
+- **Version livrée** : `audit-v24` (étape28) — build **50027399374**
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **27 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v23)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **28 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v24)
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
-| v23 | checklist canonique ANALYZE_CHECKLIST + sévérités fixes (stabilisation rapports) | 50020266221 |
+| v24 | bible §12 matières↔traitements ; croisillons POM = normal ; traitement vide = normal ; réparation N-outils | 50027399374 |
+| v23 | checklist canonique ANALYZE_CHECKLIST + sévérités fixes (stabilisation rapports) | 50020266221 ✓ |
 | v22 | KeyError `erreurs_detail` (setdefault) + probe segments dans `_state` | 50013721118 ✓ |
 | v21 | repli EquationMgr + sonde dd + réparation noms corrompus + règle moletage | 49999489643 ✓ |
 | v20 | probe croquis (segments) + conseil honnête + règle OUI/NON | 49832207037 ✓ |
@@ -51,4 +52,6 @@ git config user.name "flaviensaillard" && git config user.email "281740875+flavi
 3. `infos.cotes_modele_lues` : `n/m` + `infos.sonde_dd` ; si0 → repli EquationMgr actif.
 4. `Prêt à fabriquer ?` : `NON` tant que [BLOQUANT] ou données partielles (règle prompts).
 5. PDF de référence : `M-260061-4 pièce 33-3` — A3 2:1, POM C, ISO2768 mK, Ra3,2 ;
-   bloquants réels = Ø extérieur absent, longueur totale absente, profondeur taraudage M5×0,8, axes COUPE A-A absents ; M5×0,8 de droite = redondance ; hachures croisillons = ISO128 [secondaire] (jamais « moletage » sans désignation).
+   bloquants réels = Ø extérieur absent, longueur totale absente, profondeur taraudage M5×0,8, axes COUPE A-A absents ; M5×0,8 de droite = redondance ; hachures croisillons = NORMAL sur POM/plastique (jamais anomalie ; jamais « moletage » sans désignation) ;
+   matière POM C PRÉSENTE sur le plan ; traitement/finition vides = normal (jamais finding) ;
+   l'anomalie = traitement incompatible (« trempe/zingage sur POM »).
