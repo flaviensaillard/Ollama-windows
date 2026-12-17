@@ -242,7 +242,17 @@ def _collect_via_annotations(view, vname: str, dims: list[dict],
     ni GetNotes — on traverse les annotations (GetFirstAnnotation2 / GetNext2), la
     même API que la macro utilisateur qui fonctionne sur ces objets. Lève si la
     traversal échoue aussi."""
-    ann = sw_get(view, "GetFirstAnnotation2")
+    ann = None
+    last_err = ""
+    for meth in ("GetFirstAnnotation2", "GetFirstAnnotation", "GetFirstAnnotation3"):
+        try:
+            ann = sw_get(view, meth)
+            last_err = ""
+            break
+        except Exception as e:  # noqa: BLE001
+            last_err = f"{meth}: {e}"
+    if ann is None and last_err:
+        raise SWError(f"traverse annotations impossible — {last_err}")
     guard = 0
     while ann is not None and guard < 500:
         guard += 1
@@ -361,6 +371,16 @@ def _scan_views(sheets, dims: list[dict], plan_texts: list[str]) -> tuple[int, i
                     notes_collected = True
                 except Exception:  # noqa: BLE001
                     pass
+                # v26 : si AUCUNE note pour l'instant, on tente la traverse
+                # d'annotations pour les notes — même quand les cotes marchent
+                # (v25 : le walk n'était appelé qu'en repli cotes → notes jamais
+                # collectées → textes_plan [] et redondance invisible).
+                if not plan_texts:
+                    try:
+                        _collect_via_annotations(view, vname, dims, plan_texts,
+                                                 want_notes=True, want_dims=False)
+                    except Exception:  # noqa: BLE001
+                        pass
                 try:
                     arr = sw_get(view, "GetDisplayDimensions") or ()
                     if not isinstance(arr, (list, tuple)):
@@ -593,35 +613,67 @@ def _params_from_equations(model) -> list[dict]:
     return out
 
 
-def _matiere_from_model(ref) -> str | None:
-    """v25 : matière STRUCTURELLE depuis la pièce référencée — le champ image du
-    cartouche était lu « vide » à tort (flash-lite) alors que le plan porte POM C."""
+def _matiere_from_model(ref) -> tuple[str | None, str]:
+    """v26 : matière STRUCTURELLE depuis la pièce référencée (champ image lu
+    « vide » à tort). Retourne (valeur, diagnostic) — le diagnostic est exposé
+    dans modele_ref pour ne plus diagnostiquer en aveugle (run v25 : échec
+    silencieux → override non déclenché)."""
     if ref is None:
-        return None
+        return None, "aucune pièce référencée"
+    errs: list[str] = []
     try:
         v = sw_get(ref, "Material")
         if isinstance(v, str) and v.strip() and not v.strip().startswith("<"):
-            return v.strip()
-    except Exception:  # noqa: BLE001
-        pass
+            return v.strip(), "propriété Material"
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"Material: {e}")
     try:
         ext = sw_get(ref, "Extension")
         cpm = sw_get(ext, "CustomPropertyManager", "") if ext is not None else None
-        if cpm is not None:
-            for nm in ("Material", "Matière", "Matiere"):
+        if cpm is None:
+            errs.append("CustomPropertyManager absent")
+        else:
+            names: list[str] = []
+            try:
+                r = cpm.GetNames()
+                if isinstance(r, (list, tuple)):
+                    names = [str(x) for x in r]
+            except Exception:  # noqa: BLE001
+                pass
+            for nm in ("Material", "Matière", "Matiere", *names):
                 try:
                     r = cpm.Get3(nm, False, "", "")
                     if isinstance(r, tuple):
                         vals = [x for x in r if isinstance(x, str) and x.strip()
                                 and not x.strip().startswith("<")]
                         if vals:
-                            return vals[0].strip()
+                            return vals[0].strip(), f"propriété custom « {nm} »"
                     elif isinstance(r, str) and r.strip():
-                        return r.strip()
+                        return r.strip(), f"propriété custom « {nm} »"
                 except Exception:  # noqa: BLE001
                     continue
-    except Exception:  # noqa: BLE001
-        pass
+            errs.append("aucune propriété Material/Matière exploitable")
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"Extension/CPM: {e}")
+    return None, " | ".join(errs) or "inconnu"
+
+
+_MATERIAL_TOKENS = (
+    "POM", "PA6", "PA66", "PA12", "PEEK", "PTFE", "PEHD", "PE1000", "ABS",
+    "PMMA", "PC ", "POM-C", "POM C", "Acier", "Inox", "Aluminium", "Alu ",
+    "Laiton", "Bronze", "Fonte", "PVC", "PEI", "PPSU",
+)
+
+
+def _matiere_dans_textes(plan_texts: list[str]) -> str | None:
+    """v26 : repli quand la propriété Material échoue — la matière figure
+    presque toujours dans une note du cartouche."""
+    for item in plan_texts:
+        tx = item.partition("] ")[2] if "] " in item else item
+        up = tx.upper()
+        for tok in _MATERIAL_TOKENS:
+            if tok.upper().strip() in up:
+                return tok.strip()
     return None
 
 
@@ -791,16 +843,20 @@ def audit_drawing(ctx: Context, path: str = ""):
         dims, n_views, dim_errors, dim_details, plan_texts, source_vues = _collect_dims(model)
         # v25 : notes au niveau DOCUMENT — le cartouche vit dans le format de
         # feuille (hors vues) : la traverse par vue ne le voyait jamais.
+        walk_doc_err = ""
         try:
             _collect_via_annotations(model, "(feuille)", dims, plan_texts,
                                      want_notes=True, want_dims=False)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            walk_doc_err = str(e)
 
         # modèle référencé (pour les cotes manquantes) — analyse UNIQUEMENT si pièce
         ref_model = None
         ref_path = None
         report_matiere: str | None = None
+        # ref_diag initialisé plus bas avec le bloc modèle référencé — si absent
+        # au moment du call matière, on n'y touche pas (garde-fou).
+
         views = sw_get(model, "GetViews") or ()
         for sheet in views:
             if sheet is None:
@@ -899,7 +955,8 @@ def audit_drawing(ctx: Context, path: str = ""):
             model_kind = {1: "part", 2: "assembly"}.get(mtype, "unknown")
             feat_stats: dict = {}
             if model_kind == "part":
-                mat = _matiere_from_model(ref_model)
+                mat, mat_err = _matiere_from_model(ref_model)
+                ref_diag["matiere"] = mat or f"non lue ({mat_err})"
                 if mat:
                     report_matiere = mat
                 features, feat_errors, feat_stats = _collect_features(ref_model)
@@ -915,8 +972,19 @@ def audit_drawing(ctx: Context, path: str = ""):
                         }]
 
         report = analyze(dims, features, model_kind=model_kind)
+        if not report_matiere:
+            # v26 : repli — matière lisible dans les notes du plan (cartouche)
+            mat_txt = _matiere_dans_textes(plan_texts)
+            if mat_txt:
+                report_matiere = mat_txt
+                if isinstance(ref_diag, dict):
+                    ref_diag["matiere"] = f"{mat_txt} (lu dans les textes du plan)"
         if report_matiere:
             report["infos"]["matiere_modele"] = report_matiere
+        if walk_doc_err:
+            report.setdefault("erreurs_detail", []).append(
+                f"traverse annotations (document) : {walk_doc_err}"
+            )
         for red in _redondance_appels(plan_texts):
             report["surcotation"].append(red)
         report["drawing"] = path or str(sw_get(model, "GetPathName") or "(non enregistré)")
@@ -958,7 +1026,7 @@ def audit_drawing(ctx: Context, path: str = ""):
         avis = conseil_croquis(report["infos"], editing)
         if avis:
             report["avertissement"] = avis
-        report["build"] = "audit-v25"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v26"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

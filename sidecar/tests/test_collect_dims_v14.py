@@ -284,14 +284,22 @@ def test_bible_matieres():
 # ---------- v25 : matière structurelle + redondance d'appels ----------
 def test_matiere_from_model_propriete():
     ref = type("M", (), {"Material": "POM C"})()
-    assert A._matiere_from_model(ref) == "POM C"
+    val, diag = A._matiere_from_model(ref)
+    assert val == "POM C"
+    assert "Material" in diag
 
 
 def test_matiere_from_model_absente():
     class M:
         pass
-    assert A._matiere_from_model(M()) is None
-    assert A._matiere_from_model(None) is None
+    val, diag = A._matiere_from_model(M())
+    assert val is None and diag
+    assert A._matiere_from_model(None) == (None, "aucune pièce référencée")
+
+
+def test_matiere_dans_textes():
+    assert A._matiere_dans_textes(["[feuille] Matière : POM C"]) == "POM"
+    assert A._matiere_dans_textes(["[feuille] autre texte"]) is None
 
 
 def test_redondance_appels_deux_vues():
