@@ -5,15 +5,16 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v31` (étape35) — build **50085392154** ✓ (exe 115 698 064 o / zip 149 457 862 o — assets renommés `Alice.Solidworks.assistante-*`, anciens assets Flavien supprimés)
+- **Version livrée** : `audit-v32` (étape36) — build **50092801031** ✓ (Matériau lu via VBS sur la PIÈCE + auto-contrôle redondance énumératif)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **35 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v31) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
+- **Workflow** : `.github/workflows/build-flavien.yml` = **36 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v32) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v32 | VBS scanne les props de la PIÈCE (Get3 python = DISP_E_TYPEMISMATCH, out-params ByRef) → Matériau/POM C lu ; prompt : énumération des désignations vue par vue avant de conclure sur la redondance | 50092801031 ✓ |
 | v31 | **Alice** : renommage « Alice Solidworks assistante » (yml+src+i18n), icône/logo, persona (« je suis Alice… »), règle vues premier angle, Matériau config-scope (VBS+python) | 50085392154 ✓ |
 | v30 | infos.symboles_cotes (Ø/filetage structurels) + infos.ann_types (histogramme → axes) | 50058778559 ✓ |
 | v29 | enrichissement VBS (cscript) : props du .SLDDRW, notes, textes cotes, annotations — résumé dans erreurs_detail | 50050010149 ✓ |
@@ -43,6 +44,8 @@
 10. **git 2.56 Windows (autocrlf=true) échoue sur les hunk `\ No newline at end of file`** — régénérer le fichier AVEC newline final (ou déplacer le changement en milieu de fichier) avant de générer le patch ; vérifier `grep -c "No newline" fix-audit-vNN.patch` = 0.
 11. **Le trigger push du workflow = chemins `.github/workflows/build-flavien.yml` SEUL** — un commit qui ne touche que le patch ne déclenche rien : `gh workflow run build-flavien.yml --ref arena/a0dd8251-ollama-windows`.
 12. **Logs CI = signatures Azure ~10 min (EOF)** — pour diagnostiquer, émettre `echo "::error title=X::…"` dans les steps et lire via `gh api .../check-runs/<id>/annotations` (fiable).
+13. **`Get3` python = DISP_E_TYPEMISMATCH** (out-params ByRef en dispatch dynamique pywin32) — JAMAIS lu en conditions réelles ; les mocks de tests le masquaient (v25–v31). Le canal qui marche = VBS (`cpm.Get3 nm, False, raw, res` natif) — et il doit viser la PIÈCE (GetOpenDocumentByName + config active), pas seulement le dessin.
+14. **Redondance de filetage = canal vision unique** (0 textes cote/annotations en VBS) → prompt impose l'énumération « une ligne par vue » avant de conclure (run v29 = détectée, v30/v31 = ratée sans énumération).
 
 ## Recette de recovery (conteneur re-provisionné)
 
