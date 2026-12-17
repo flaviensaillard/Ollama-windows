@@ -1,0 +1,247 @@
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 71fc6e0..7f9801b 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -653,15 +653,21 @@ Set cpm = m.Extension.CustomPropertyManager("")
+ names = cpm.GetNames
+ If Err.Number = 0 Then
+   If Not IsEmpty(names) Then
+-    For i = LBound(names) To UBound(names)
++    out.WriteLine "DBG|doc|arr=" & TypeName(names)
++    For Each nm In names
+       Err.Clear
+-      nm = names(i)
+       res = ""
+-      t_nm = nm : cpm.Get3 t_nm, False, raw, res
+-      If Err.Number = 0 Then
+-        out.WriteLine "PROP|" & nm & "|" & res
++      If IsNull(nm) Or IsEmpty(nm) Then
++        out.WriteLine "PROP||"
+       Else
+-        out.WriteLine "PROP|" & nm & "|"
++        t_nm = CStr(nm)
++        out.WriteLine "DBG|doc|tn=" & TypeName(nm) & "|nm=" & t_nm
++        cpm.Get3 t_nm, False, raw, res
++        If Err.Number = 0 Then
++          out.WriteLine "PROP|" & t_nm & "|" & res
++        Else
++          out.WriteLine "PROP|" & t_nm & "|"
++        End If
+       End If
+       Err.Clear
+     Next
+@@ -682,15 +688,21 @@ If Err.Number = 0 Then
+           namesS = cpmS.GetNames
+           If Err.Number = 0 Then
+             If Not IsEmpty(namesS) Then
+-              For i = LBound(namesS) To UBound(namesS)
++              out.WriteLine "DBG|feuille|arr=" & TypeName(namesS)
++              For Each snm In namesS
+                 Err.Clear
+-                snm = namesS(i)
+                 sres = ""
+-                t_snm = snm : cpmS.Get3 t_snm, False, sraw, sres
+-                If Err.Number = 0 Then
+-                  out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & snm & "|" & sres
++                If IsNull(snm) Or IsEmpty(snm) Then
++                  out.WriteLine "SPROP|" & CStr(sNames(si)) & "||"
+                 Else
+-                  out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & snm & "|"
++                  t_snm = CStr(snm)
++                  out.WriteLine "DBG|feuille|tn=" & TypeName(snm) & "|nm=" & t_snm
++                  cpmS.Get3 t_snm, False, sraw, sres
++                  If Err.Number = 0 Then
++                    out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & t_snm & "|" & sres
++                  Else
++                    out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & t_snm & "|"
++                  End If
+                 End If
+                 Err.Clear
+               Next
+@@ -718,15 +730,21 @@ If cfgName <> "" Then
+       namesCfg = cpmCfg.GetNames
+       If Err.Number = 0 Then
+         If Not IsEmpty(namesCfg) Then
+-          For i = LBound(namesCfg) To UBound(namesCfg)
++          out.WriteLine "DBG|cfg|arr=" & TypeName(namesCfg)
++          For Each nm In namesCfg
+             Err.Clear
+-            nm = namesCfg(i)
+             res = ""
+-            t_nm = nm : cpmCfg.Get3 t_nm, False, raw, res
+-            If Err.Number = 0 Then
+-              out.WriteLine "PROP|" & nm & "|" & res
++            If IsNull(nm) Or IsEmpty(nm) Then
++              out.WriteLine "PROP||"
+             Else
+-              out.WriteLine "PROP|" & nm & "|"
++              t_nm = CStr(nm)
++              out.WriteLine "DBG|cfg|tn=" & TypeName(nm) & "|nm=" & t_nm
++              cpmCfg.Get3 t_nm, False, raw, res
++              If Err.Number = 0 Then
++                out.WriteLine "PROP|" & t_nm & "|" & res
++              Else
++                out.WriteLine "PROP|" & t_nm & "|"
++              End If
+             End If
+             Err.Clear
+           Next
+@@ -759,15 +777,21 @@ If partPath <> "" Then
+     namesP = cpmP.GetNames
+     If Err.Number = 0 Then
+       If Not IsEmpty(namesP) Then
+-        For i = LBound(namesP) To UBound(namesP)
++        out.WriteLine "DBG|piece|arr=" & TypeName(namesP)
++        For Each nm In namesP
+           Err.Clear
+-          nm = namesP(i)
+           res = ""
+-          t_nm = nm : cpmP.Get3 t_nm, False, raw, res
+-          If Err.Number = 0 Then
+-            out.WriteLine "PPROP|" & nm & "|" & res
++          If IsNull(nm) Or IsEmpty(nm) Then
++            out.WriteLine "PPROP||"
+           Else
+-            out.WriteLine "PPROP|" & nm & "|"
++            t_nm = CStr(nm)
++            out.WriteLine "DBG|piece|tn=" & TypeName(nm) & "|nm=" & t_nm
++            cpmP.Get3 t_nm, False, raw, res
++            If Err.Number = 0 Then
++              out.WriteLine "PPROP|" & t_nm & "|" & res
++            Else
++              out.WriteLine "PPROP|" & t_nm & "|"
++            End If
+           End If
+           nP = nP + 1
+           Err.Clear
+@@ -788,15 +812,21 @@ If partPath <> "" Then
+           namesPC = cpmPC.GetNames
+           If Err.Number = 0 Then
+             If Not IsEmpty(namesPC) Then
+-              For i = LBound(namesPC) To UBound(namesPC)
++              out.WriteLine "DBG|piececfg|arr=" & TypeName(namesPC)
++              For Each nm In namesPC
+                 Err.Clear
+-                nm = namesPC(i)
+                 res = ""
+-                t_nm = nm : cpmPC.Get3 t_nm, False, raw, res
+-                If Err.Number = 0 Then
+-                  out.WriteLine "PPROP|" & nm & "|" & res
++                If IsNull(nm) Or IsEmpty(nm) Then
++                  out.WriteLine "PPROP||"
+                 Else
+-                  out.WriteLine "PPROP|" & nm & "|"
++                  t_nm = CStr(nm)
++                  out.WriteLine "DBG|piececfg|tn=" & TypeName(nm) & "|nm=" & t_nm
++                  cpmPC.Get3 t_nm, False, raw, res
++                  If Err.Number = 0 Then
++                    out.WriteLine "PPROP|" & t_nm & "|" & res
++                  Else
++                    out.WriteLine "PPROP|" & t_nm & "|"
++                  End If
+                 End If
+                 nP = nP + 1
+                 Err.Clear
+@@ -965,6 +995,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+         mat_here = None
+         part_diag = ""
+         brut: list[str] = []
++        dbg: list[str] = []
+         ann_types: dict[str, int] = {}
+         all_texts: list[str] = []
+         for ln in lines:
+@@ -981,6 +1012,9 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+             elif kind in ("PROP", "PPROP", "SPROP") and len(brut) < 3:
+                 # échantillon brut — la preuve terrain (v35 : {"": ""} = nm vidé)
+                 brut.append(ln[:100])
++            elif kind == "DBG" and len(dbg) < 4:
++                # TypeName/éléments lus — la vérité sur For Each (v36)
++                dbg.append(ln[:120])
+             if kind == "PROP" and len(parts) == 3:
+                 n_prop += 1
+                 nm, val = parts[1], parts[2].strip()
+@@ -1035,6 +1069,8 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+             ref_diag["symboles"] = _symboles_des_textes(all_texts)
+         if brut:
+             part_diag += " || brut: " + " ⏎ ".join(brut)
++        if dbg:
++            part_diag += " || dbg: " + " ⏎ ".join(dbg)
+         return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
+                 f"{n_ann} annotations{part_diag}"
+                 + (f", types: {ref_diag['ann_types']}" if ann_types else ""))
+@@ -1592,17 +1628,34 @@ def audit_drawing(ctx: Context, path: str = ""):
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
++        # v36 : échelle = ScaleDecimal via GetCurrentSheet().GetViews()
++        # (le canal exact de list_drawing_views — `v.Scale` n'existe pas)
++        try:
++            _sheet = sw_get(model, "GetCurrentSheet")
++            if _sheet is not None:
++                ech: dict = {}
++                for _v in (sw_get(_sheet, "GetViews") or []):
++                    try:
++                        _n = sw_get(_v, "Name")
++                        _s = sw_get(_v, "ScaleDecimal")
++                        if _n and _s is not None:
++                            ech[str(_n)] = _s
++                    except Exception:  # noqa: BLE001
++                        continue
++                if ech:
++                    report["infos"]["echelle_vues"] = ech
++        except Exception:  # noqa: BLE001
++            pass
++        # unités : seulement si entier décodable — un tuple brut (run v35
++        # « (0, 1, 0, 2, 0) ») induirait le modèle en erreur → clé absente.
+         try:
+             u = sw_get(model, "GetUnits")
+-            if u is not None and not hasattr(u, "GetNames"):
++            if isinstance(u, int) and not isinstance(u, bool):
+                 _un = {0: "in", 1: "cm", 2: "mm", 3: "ft", 4: "m"}
+-                try:
+-                    report["infos"]["unites"] = _un.get(int(u), str(u))
+-                except (TypeError, ValueError):
+-                    report["infos"]["unites"] = str(u)
++                report["infos"]["unites"] = _un.get(u, str(u))
+         except Exception:  # noqa: BLE001
+             pass
+-        report["build"] = "audit-v35"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v36"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index 548d250..30d1688 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -426,18 +426,21 @@ def test_v35_get3_temp_et_echantillon():
+     Fix : copie t_nm/t_snm pour Get3, clés vides filtrées, échantillon brut
+     dans le résumé (preuve terrain), échelle/unités exposées."""
+     src = open(A.__file__, encoding="utf-8").read()
+-    # les5 sites Get3 passent une COPIE (nm/sn jamais ByRef)
+-    assert src.count("t_nm = nm : cpm") == 4, "doc/config/pièce×2"
+-    assert src.count("t_snm = snm : cpmS.Get3") == 1
+-    assert src.count(": cpmPC.Get3 t_nm") == 1
++    # v36 : For Each + CStr (nm/sn jamais en index direct ni ByRef)
++    assert src.count("For Each nm In") == 4, "doc/config/pièce×2"
++    assert src.count("For Each snm In") == 1, "feuille"
++    assert src.count("t_nm = CStr(nm)") == 4
+     for interdit in ("cpm.Get3 nm,", "cpmP.Get3 nm,", "cpmCfg.Get3 nm,",
+-                     "cpmPC.Get3 nm,", "cpmS.Get3 snm,"):
+-        assert interdit not in src, f"Get3 ByRef direct: {interdit}"
++                     "cpmPC.Get3 nm,", "cpmS.Get3 snm,",
++                     "nm = names(i)", "nm = namesP(i)", "nm = namesCfg(i)",
++                     "nm = namesPC(i)", "snm = namesS(i)"):
++        assert interdit not in src, f"accès direct: {interdit}"
+     assert 'brut.append(ln[:100])' in src          # échantillon brut
+-    assert '"VSCALE|"' in src                      # échelle par vue
+-    assert 'echelle_vues' in src and '"unites"' in src
++    assert 'kind == "DBG"' in src and "TypeName(" in src  # dbg TypeName/éléments
++    assert 'ScaleDecimal' in src and 'GetCurrentSheet' in src  # échelle canal prouvé
++    assert 'isinstance(u, int)' in src             # unités : entier sinon rien
+     assert 'cartouche_etat' in src                 # jamais de {"": ""} au modèle
+-    assert 'audit-v35' in src
++    assert 'audit-v36' in src
+ 
+ 
+ # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
