@@ -17,6 +17,29 @@
 
 ## Journal
 
+### 2026-12-15 — v39 : PROTOCOLE d'audit imposé + noms python comptés
+
+- **Run v38 analysé** : `infos.vbs_diag` visible ✓ — révèle
+  `arr=Variant()` **sans AUCUNE ligne d'élément** →0 itération partout
+  (python a rendu `[]`/None → `Array()` ; le swap lui-même est prouvé par
+  test unitaire). Et la synthèse = « non vérifiés (image requise) » : le
+  modèle n'a PAS appelé `analyze_view` (service vision en plus briqué —
+  « Service momentanément indisponible » visible dans le run).
+- **« Il faut revoir la méthode » (utilisateur)** → diagnostic : l'answer
+  dépend du CHOIX d'outils du modèle. **v39 : protocole imposé par la
+  sortie d'outil** (canal prouvé) :
+  - `infos.etape_suivante` = « OBLIGATOIRE : analyze_view(recapture) sur
+    plan1 PUIS coupe A-A AVANT synthèse ; échec → retry ; "non vérifié"
+    seulement après échec répété, dit en1ʳᵉ ligne » ;
+  - règle **AUDIT PROTOCOL** dans le prompt (ordre : guidance → audit →
+   2 captures → synthèse) ;
+  - `vbs_diag` préfixé par **`noms(doc=…,cfg=…,pdoc=…,pcfg=…,feuilles=…)`**
+    — le prochain run dit si python rend0 (props absentes/vraies) ou None
+    (exception → fallback VBS).
+- Millwright **`78e126d`**, patch102 L, étape43, build **`50173818716` ✓**
+  (exe 115 444 460 B / zip 149 307 372 B) ; gates pytest **130/130**,
+  npm **221/221**, tsc 0.
+
 ### 2026-12-15 — v38 : vbs_diag dans infos + gate complétude (une ligne/point)
 
 - **Run v37 analysé** : sévérité matière **[secondaire] ✓ corrigée**,
