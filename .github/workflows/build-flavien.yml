@@ -180,6 +180,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v26.patch
 
+      - name: fix-audit-v27 (balayage props matiere + erreurs traverse + regles)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v27.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
