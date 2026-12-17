@@ -17,6 +17,31 @@
 
 ## Journal
 
+### 2026-12-15 — v34 : cartouche API + ANSI + axes coupe A-A (piège Treatment)
+
+- **`_write_vbs` en cp1252 (ANSI)** — cscript lit les .vbs en ANSI : l'UTF-8
+  mojibakait le chemin (« pièce » → « piÃ¨ce ») → `GetOpenDocumentByName`
+  échouait (run v33 = `PARTFAIL doc introuvable`). Écriture cp1252 + test
+  qui prouve le binaire n'est pas de l'UTF-8.
+- **Props de FEUILLE (`SPROP|feuille|nom|val`, via `GetSheetNames`) et de
+  PIÈCE (`PPROP|nom|val`)** ajoutées au VBS — certains cartouches (Treatment !)
+  vivent au niveau feuille.
+- **Cartouche PASSÉ AU MODÈLE** : `infos.cartouche` (dessin),
+  `infos.cartouche_feuille`, `infos.props_piece` + `cartouche_consigne`
+  (« toute valeur listée est VRAIE — ne jamais dire vide ; incompatible avec
+  la matière = [BLOQUANT] »). Piège utilisateur : Treatment rempli, rapport
+  « champ vide » → corrigé.
+- **Checklist `_CONTROLE_VISUEL` rephrasée en protocole de verdict** (elle
+  était déclarative → le modèle la recopiait comme « vérifiée ») : axes =
+  verdict PAR VUE, **coupe A-A jugée séparément** (centre non vu explicitement
+  → « axes manquants (Vue en coupe A-A) » [BLOQUANT], jamais hérité).
+- Mêmes règles en `ANALYZE_CHECKLIST` (item1/item3), règle agent
+  **CARTOUCHE = API FIRST**, guidance `analyze_view` (ne pas conclure « vide »
+  d'une capture sans cartouche).
+- Millwright **`4b8c54e`**, patch `patches/fix-audit-v34.patch` (278 L),
+  étape38, build **`50116811563` ✓** (exe 115 441 866 B / zip 149 304 085 B) ;
+  gates : pytest **129/129**, npm **217/217**, tsc 0, build ✓.
+
 ### 2026-12-15 — réorganisation du dépôt + nouveau logo (après v33)
 
 - **Nouveau logo appliqué** : `reference-plans/alice-icon.ico` régénéré

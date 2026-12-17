@@ -7,15 +7,16 @@
 
 ## État courant (2026-12-15)
 
-- **Version livrée** : `audit-v33` (étape37) — build **50106888546** ✓ (chemin pièce BRUT dans le VBS + marqueurs PARTOK/PARTFAIL + axes par vue + noms de vues sans positionnel)
+- **Version livrée** : `audit-v34` (étape38) — build **50116811563** ✓ (VBS ANSI cp1252 fix mojibake + props feuille/pièce + cartouche API au modèle + checklist axes = verdict par vue, coupe A-A séparée)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
-- **Gates** : pytest **128/128**, `tsc` **0**, `npm test` **216/0**, `build` ✓
-- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `f61ba2f`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **37 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v33) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
+- **Gates** : pytest **129/129**, `tsc` **0**, `npm test` **217/0**, `build` ✓
+- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `4b8c54e`)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **38 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v34) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v34 | Piège Treatment : cartouche **lu par API et passé au modèle** (`infos.cartouche` + feuille + pièce, consigne « jamais vide ») ; VBS écrit en **ANSI cp1252** (cscript = ANSI, UTF-8 mojibakait « pièce » → PARTFAIL) ; props feuille (`SPROP`/`GetSheetNames`) ; checklist axes = **verdict par vue, coupe A-A séparée** | 50116811563 ✓ |
 | v33 | Fix run v32 : chemin pièce **brut** dans le VBS (doublage = GetOpenDocumentByName introuvable →0 prop) + `PARTOK/PARTFAIL` dans le résumé ; prompt **AXES = PER-VUE** (« présent » doit citer la vue + centre, coupe A-A jugée séparément) + **VIEW LABELS** (interdiction « vue de gauche/droite », noms SW verbatim) | 50106888546 ✓ |
 | v32 | VBS scanne les props de la PIÈCE (Get3 python = DISP_E_TYPEMISMATCH, out-params ByRef) → Matériau/POM C lu ; prompt : énumération des désignations vue par vue avant de conclure sur la redondance | 50092801031 ✓ |
 | v31 | **Alice** : renommage « Alice Solidworks assistante » (yml+src+i18n), icône/logo, persona (« je suis Alice… »), règle vues premier angle, Matériau config-scope (VBS+python) | 50085392154 ✓ |
@@ -51,6 +52,9 @@
 14. **Redondance de filetage = canal vision unique** (0 textes cote/annotations en VBS) → prompt impose l'énumération « une ligne par vue » avant de conclure (run v29 = détectée, v30/v31 = ratée sans énumération).
 15. **Wipe #5** (2026-12-15) : re-provision (HEAD = base, tout untracked, Millwright vidé) — recovery = `fetch` + `reset --hard origin/arena/…` + re-clone millwright-dev + pip/npm/`path.txt` → ~15 min, tout vert (128/128, 216/216).
 16. **Step `git apply` sans `working-directory: millwright-src`** = patch lu hors checkout CI (« file not found » au step fautif, log job tronqué) — diagnostique : rejouer la chaîne en local (clone `flaviensaillard/Millwright@master` + apply dans l'ordre du YAML).
+18. **cscript = ANSI** : un .vbs écrit en UTF-8 sans BOM est lu en codepage système — les accents du chemin (« pièce ») deviennent « piÃ¨ce » et la recherche de document échoue. Écrire les .vbs en **cp1252** (`_write_vbs`), jamais en UTF-8.
+19. **Une checklist déclarative est recopiée comme « vérifiée »** (run v33 : « traits d'axe présents » alors que la coupe A-A n'en a pas) — la reformuler en **protocole de verdict** : « citer la vue ; sinon manquant [BLOQUANT] ; coupe A-A jugée séparément ».
+20. **Le cartouche se lit par l'API, pas par l'image** : props de dessin + de feuille (`GetSheetNames`) + de pièce passées dans `infos.cartouche*` avec consigne « toute valeur listée est VRAIE — jamais 'vide' » (piège Treatment de l'utilisateur).
 17. **Antislashs des templates VBS** : le chemin de SORTIE est doublé (toléré par CreateTextFile) mais le chemin de la PIÈCE doit rester **brut** — GetOpenDocumentByName compare littéralement (doublage = Nothing + OpenDoc échoue, bloc pièce silencieux à0 prop). Le résumé expose `part_diag` : la prochaine run dira `part: pièce N props, cfg=…` ou `pièce: ÉCHEC (…)`. Tests : `chr(92)` dans le test = zéro ambiguïté d'échappement.
 
 ## Recette de recovery (conteneur re-provisionné)
