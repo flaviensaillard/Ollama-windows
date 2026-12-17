@@ -7,15 +7,16 @@
 
 ## État courant (2026-12-15)
 
-- **Version livrée** : `audit-v37` (étape41) — build **50168629659** ✓ (noms lus côté python → `Array()` VBS avec fallback GetNames, diagnostics courts en tête de erreurs_detail, matière non lue = [secondaire] qui prime sur bible §2)
+- **Version livrée** : `audit-v38` (étape42) — build **50170982674** ✓ (`infos.vbs_diag` visible + gate complétude = une ligne par point de checklist, axes/Ø jamais omis)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
-- **Gates** : pytest **130/130**, `tsc` **0**, `npm test` **219/0**, `build` ✓
-- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `15ad5f3`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **41 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v37) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
+- **Gates** : pytest **130/130**, `tsc` **0**, `npm test` **220/0**, `build` ✓
+- **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `99e2516`)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **42 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v38) + étape **« Logo Alice »** (cp du logo PNG + `alice-icon.ico` vers `assets/` et `src/renderer/assets/`) juste avant Node.js
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v38 | Run v37 : sévérité matière ✓ mais preuves en queue JSON tronquées + axes/Ø omis → `infos.vbs_diag` (visible) + gate « UNE LIGNE PAR POINT » (prompt + guidance analyze_view) | 50170982674 ✓ |
 | v37 | Counts v36 (1/2) + `brut` tronqué + matière [BLOQUANT] → **noms python → `_vbs_arr` Array() VBS** (fallback GetNames), `VBS dbg:`/`VBS brut:` **en tête** d'erreurs_detail (UI = troncature en queue), matière consigne **PRIME sur bible §2** | 50168629659 ✓ |
 | v36 | Preuve v35 = `brut: PROP||` (nm vide en index) → boucles **For Each + CStr** (garde IsNull) + **`DBG|tn=…|nm=…`** au résumé ; échelle = **ScaleDecimal** via GetCurrentSheet (canal list_drawing_views) ; unités entier sinon clé absente | 50164316719 ✓ |
 | v35 | Run v34 : `cartouche {"": ""}` → **Get3 sur copie** (nm jamais ByRef,5 sites) + **échantillon brut** des lignes props dans erreurs_detail (preuve terrain) + `infos.echelle_vues`/`infos.unites` + `cartouche_etat` (fin du faux « cartouche à compléter [BLOQUANT] ») | 50158969012 ✓ |
@@ -63,6 +64,7 @@
 23. **Canal échelle = `ScaleDecimal` sur `GetCurrentSheet().GetViews()`** — `IView.Scale` n'existe pas (VSCALE silencieusement mort). Une clé JSON dont on n'est pas sûr (tuple d'unités) : **l'omettre** vaut mieux que la montrer fausse.
 24. **L'UI tronque la FIN du JSON** (tool results) — toute preuve doit être la PREMIÈRE entrée de `erreurs_detail` et courte (~200 car.), jamais appendée à la fin d'un résumé long.
 25. **Noms de props = lecture PYTHON** (`sw_get GetNames`, prouvé) injectés en VBS `Array()` ; les tableaux COM rendus par GetNames VBS itèrent mal (counts fantômes). Get3 reste VBS. Sévérité : une consigne tool-output [secondaire] doit **primer sur la bible** dans le prompt (sinon le modèle rechoit le [BLOQUANT] biblique).
+26. **« En tête de erreurs_detail » ne suffit pas** : c'est la CLÉ `erreurs_detail` qui est en fin de JSON et tronquée — toute preuve destinée à l'humain doit vivre dans **`infos`** (toujours visible dans les pastes). Et un gate de complétude doit énumerer les points EXPLICITEMENT (« une ligne par point »), sinon le modèle saute les items sans finding « évident » pour lui.
 17. **Antislashs des templates VBS** : le chemin de SORTIE est doublé (toléré par CreateTextFile) mais le chemin de la PIÈCE doit rester **brut** — GetOpenDocumentByName compare littéralement (doublage = Nothing + OpenDoc échoue, bloc pièce silencieux à0 prop). Le résumé expose `part_diag` : la prochaine run dira `part: pièce N props, cfg=…` ou `pièce: ÉCHEC (…)`. Tests : `chr(92)` dans le test = zéro ambiguïté d'échappement.
 
 ## Recette de recovery (conteneur re-provisionné)

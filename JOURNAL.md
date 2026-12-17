@@ -17,6 +17,23 @@
 
 ## Journal
 
+### 2026-12-15 — v38 : vbs_diag dans infos + gate complétude (une ligne/point)
+
+- **Run v37 analysé** : sévérité matière **[secondaire] ✓ corrigée**,
+  redondance ✓, profondeur ✓ — MAIS (1) mes preuves dans `erreurs_detail`
+  sont **en fin de JSON → tronquées pour l'utilisateur** (placer « en tête
+  » ne suffit pas : c'est la CLÉ qui est en queue), (2) la réponse finale a
+  **omis les axes et Ø/longueur** (2 vrais [BLOQUANT] ground truth) — le
+  gate de complétude existait mais sautait en pratique.
+- **Fix** : copie courte `infos.vbs_diag` (dbg+brut ≤400 car.) — `infos`
+  est toujours visible dans les pastes ; gate reformulé : « UNE LIGNE PAR
+  POINT (axes, profondeur, matière, longueur/Ø, hachures, redondance) —
+  un point sans ligne = audit raté, jamais d'omission silencieuse » +
+  même exigence dans la guidance `analyze_view`.
+- Millwright **`99e2516`**, patch89 L, étape42, build **`50170982674` ✓**
+  (exe 115 444 500 B / zip 149 306 990 B) ; gates pytest **130/130**,
+  npm **220/220**, tsc 0.
+
 ### 2026-12-15 — v37 : noms python → Array VBS + diagnostics en tête + matière [secondaire]
 
 - **Run v36 analysé** : `echelle_vues` ✓ fonctionne (ScaleDecimal) ; mais
