@@ -190,6 +190,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v28.patch
 
+      - name: fix-audit-v29 (enrichissement VBS cscript: props plan + notes + ddtexts)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v29.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
