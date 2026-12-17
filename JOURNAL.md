@@ -34,6 +34,9 @@
   `plan-bible-dessinateur.md` (non trackés).
 - **`JOURNAL.md` créé** (ce fichier) + `SUIVI.md` : routine de livraison
   (`> patches/fix-audit-vNN.patch`) et renvoi vers ce journal.
+- Commit racine **`706f8dc`** → build **`50109993151` ✓** (37 applies dans
+  `patches/` validés en CI + ICO neuve dans la release : exe 115 440 471 B /
+  zip 149 302 956 B, tag `assistant-flavien-v0.2.134`).
 
 ### 2026-12-15 — wipe #5 + intégration du logo utilisateur (UI)
 
