@@ -202,7 +202,16 @@ jobs:
       - name: "fix-audit-v31 (Alice : persona + vues premier angle + Matériau config)"
         working-directory: millwright-src
         shell: bash
-        run: git apply ../fix-audit-v31.patch
+        run: |
+          set +e
+          git apply --verbose ../fix-audit-v31.patch 2>../v31-err.txt
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "git apply v31 a échoué rc=$rc"
+            cat ../v31-err.txt
+            echo "::error title=fix-audit-v31::$(head -c 3500 ../v31-err.txt | tr '\n' ' ')"
+            exit $rc
+          fi
       - name: Logo Alice (icône + logo sidebar)
         run: |
           cp "Logo application.png" millwright-src/src/renderer/assets/logo.png
