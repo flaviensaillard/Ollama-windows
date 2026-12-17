@@ -960,15 +960,46 @@ def _write_vbs(path: str, script: str) -> None:
         fh.write(script)
 
 
+def _vbs_arr(names) -> str:
+    """v37 : literal VBS Array() depuis une liste python — les noms sont lus
+    côté PYTHON (GetNames python = prouvé, modele_ref), VBS ne fait que Get3.
+    Fin des tableaux COM VBS dont l'itération rendait vide/peu d'éléments."""
+    return "Array(" + ", ".join('"' + str(n).replace('"', '""') + '"'
+                                for n in names) + ")"
+
+
 def _vbs_script(ref_diag: dict, out_path: str) -> str:
     """v33 : construit le VBS de diagnostic. Le chemin de la PIÈCE est injecté
     BRUT (anti-slashs simples) — GetOpenDocumentByName compare les chemins
     littéralement ; le doublage copié du fichier de sortie cassait la recherche
     (run v32 : bloc pièce =0 prop, « VBS ok:2 props » = dessin seul)."""
     part_vbs = str((ref_diag or {}).get("chemin") or "").replace('"', '""')
-    return (_VBS_DIAG
-            .replace("{partpath}", part_vbs)
-            .replace("{path}", out_path.replace("\\", "\\\\")))
+    script = (_VBS_DIAG
+              .replace("{partpath}", part_vbs)
+              .replace("{path}", out_path.replace("\\", "\\\\")))
+    # v37 : noms fournis par python → on remplace les GetNames VBS (fallback
+    # conservé quand la lecture python a échoué = None)
+    noms = (ref_diag or {}).get("vbs_noms") or {}
+    swaps = (("names = cpm.GetNames", "doc"),
+             ("namesCfg = cpmCfg.GetNames", "cfg"),
+             ("namesP = cpmP.GetNames", "pdoc"),
+             ("namesPC = cpmPC.GetNames", "pcfg"))
+    for old_line, key in swaps:
+        if isinstance(noms.get(key), list):
+            script = script.replace(old_line, old_line.split(" = ")[0]
+                                    + " = " + _vbs_arr(noms[key]))
+    if isinstance(noms.get("feuilles"), dict) and noms["feuilles"]:
+        script = script.replace(
+            "sNames = m.GetSheetNames",
+            "sNames = " + _vbs_arr(list(noms["feuilles"])))
+        cases = "\n".join(
+            f'  Case "{s.replace(chr(34), chr(34) * 2)}": namesS = {_vbs_arr(v)}'
+            for s, v in noms["feuilles"].items())
+        script = script.replace(
+            "namesS = cpmS.GetNames",
+            "Select Case CStr(sNames(si))\n" + cases
+            + "\n  Case Else: namesS = cpmS.GetNames\nEnd Select")
+    return script
 
 
 def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
@@ -1067,10 +1098,13 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
                                                 key=lambda kv: -kv[1])[:12])
         if all_texts:
             ref_diag["symboles"] = _symboles_des_textes(all_texts)
+        # v37 : diagnostics dans ref_diag (le résumé reste COURT — l'UI
+        # tronque la fin du JSON, les preuves doivent être en TÊTE de
+        # erreurs_detail, pas à la fin d'une longue chaîne)
         if brut:
-            part_diag += " || brut: " + " ⏎ ".join(brut)
+            ref_diag["vbs_brut"] = brut
         if dbg:
-            part_diag += " || dbg: " + " ⏎ ".join(dbg)
+            ref_diag["vbs_dbg"] = dbg
         return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
                 f"{n_ann} annotations{part_diag}"
                 + (f", types: {ref_diag['ann_types']}" if ann_types else ""))
@@ -1514,6 +1548,53 @@ def audit_drawing(ctx: Context, path: str = ""):
         # props du .slddrw (cartouche), notes, textes de cotes, annotations.
         # APRÈS ref_diag (initialisé ci-dessus) et AVANT analyze (les textes
         # alimentent la redondance d'appels).
+        # v37 : les NOMS viennent de python (GetNames python = prouvé),
+        # VBS ne fait que Get3 sur ces noms — les tableaux COM VBS rendaient
+        # vide/peu d'éléments (runs v35/v36 : "PROP||", counts 2/15 → 1/2).
+        def _py_names(mdl, scope):
+            try:
+                ext = sw_get(mdl, "Extension")
+                cpm = (sw_get(ext, "CustomPropertyManager", scope)
+                       if ext is not None else None)
+                r = sw_get(cpm, "GetNames") if cpm is not None else None
+                if isinstance(r, (list, tuple)):
+                    return [str(x) for x in r if str(x).strip()]
+                if isinstance(r, str) and r.strip():
+                    return [r]
+                return [] if r is not None else None
+            except Exception:  # noqa: BLE001
+                return None
+
+        def _py_cfg_names(mdl):
+            try:
+                cfg = sw_get(sw_get(mdl, "ConfigurationManager"),
+                             "ActiveConfiguration")
+                cn = str(sw_get(cfg, "Name") or "")
+                return _py_names(mdl, cn) if cn else None
+            except Exception:  # noqa: BLE001
+                return None
+
+        noms_vbs = {"doc": _py_names(model, ""),
+                    "cfg": _py_cfg_names(model)}
+        # feuilles : noms de feuille + props par feuille
+        try:
+            sheets = sw_get(model, "GetSheetNames")
+            if not isinstance(sheets, (list, tuple)) or not sheets:
+                sh = sw_get(model, "GetCurrentSheet")
+                nm_sh = sw_get(sh, "GetName") if sh is not None else None
+                sheets = [str(nm_sh)] if nm_sh else []
+            feuilles = {}
+            for s in sheets:
+                nn = _py_names(model, str(s))
+                if nn is not None:
+                    feuilles[str(s)] = nn
+            noms_vbs["feuilles"] = feuilles
+        except Exception:  # noqa: BLE001
+            noms_vbs["feuilles"] = None
+        if ref_model is not None:
+            noms_vbs["pdoc"] = _py_names(ref_model, "")
+            noms_vbs["pcfg"] = _py_cfg_names(ref_model)
+        ref_diag["vbs_noms"] = noms_vbs
         vbs_summary = _vbs_enrich(plan_texts, ref_diag)
         if vbs_summary and ref_diag.get("matiere_plan") and not report_matiere:
             report_matiere = str(ref_diag["matiere_plan"])
@@ -1546,7 +1627,10 @@ def audit_drawing(ctx: Context, path: str = ""):
             report["infos"]["matiere_consigne"] = (
                 "MATIÈRE NON LISIBLE PAR L'API — écrire « Matière : à confirmer "
                 "manuellement » [secondaire] ; ne JAMAIS dire « vide » ou "
-                "« non renseignée »."
+                "« non renseignée ». CETTE CONSIGNE PRIME sur bible §2 : une "
+                "non-lecture API n'est PAS une matière vide sur le plan — "
+                "jamais [BLOQUANT] pour ça ; [BLOQUANT] matière = seulement si "
+                "une capture montre le champ cartouche BLANC."
             )
         # v34 : le cartouche doit être LU et PASSÉ AU MODÈLE — piège utilisateur
         # (Treatment rempli, rapport « champ vide ») : les props API = source.
@@ -1580,6 +1664,14 @@ def audit_drawing(ctx: Context, path: str = ""):
                 "matiere_consigne, jamais « vide »."
             )
         det = report.setdefault("erreurs_detail", [])
+        # v37 : preuves EN TÊTE et courtes (l'UI tronque la queue du JSON)
+        if isinstance(ref_diag, dict):
+            if ref_diag.get("vbs_brut"):
+                det.insert(0, "VBS brut: "
+                          + " ⏎ ".join(ref_diag["vbs_brut"])[:200])
+            if ref_diag.get("vbs_dbg"):
+                det.insert(0, "VBS dbg: "
+                          + " ⏎ ".join(ref_diag["vbs_dbg"])[:200])
         if vbs_summary and len(det) < 6:
             det.append(vbs_summary)
         if walk_doc_err and len(det) < 6:
@@ -1655,7 +1747,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                 report["infos"]["unites"] = _un.get(u, str(u))
         except Exception:  # noqa: BLE001
             pass
-        report["build"] = "audit-v36"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v37"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:

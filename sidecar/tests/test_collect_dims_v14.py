@@ -440,7 +440,16 @@ def test_v35_get3_temp_et_echantillon():
     assert 'ScaleDecimal' in src and 'GetCurrentSheet' in src  # échelle canal prouvé
     assert 'isinstance(u, int)' in src             # unités : entier sinon rien
     assert 'cartouche_etat' in src                 # jamais de {"": ""} au modèle
-    assert 'audit-v36' in src
+    # v37 : noms python → Array VBS, diagnostics courts en tête, matière [secondaire]
+    assert "_vbs_arr" in src and 'vbs_noms' in src
+    assert 'names = cpm.GetNames' in src            # fallback conservé
+    assert 'ref_diag["vbs_brut"]' in src and 'ref_diag["vbs_dbg"]' in src
+    assert 'det.insert(0, "VBS brut' in src         # preuves en tête
+    assert "PRIME sur bible §2" in src              # matière jamais BLOQUANT (API)
+    assert 'audit-v37' in src
+    assert A._vbs_arr(['a', 'b"c']) == 'Array("a", "b""c")'
+    assert A._vbs_arr([]) == "Array()"
+    assert "pièce" in A._vbs_arr(["pièce"])         # cp1252 gère l'accent
 
 
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------

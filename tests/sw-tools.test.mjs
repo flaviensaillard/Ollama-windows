@@ -108,6 +108,13 @@ test('v31 identité Alice + nommage des vues', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });
 
+// v37 : sévérité matière — non-lue API ≠ [BLOQUANT]
+test('v37 matière non lue = secondaire, prime sur bible §2', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('MATERIAL SEVERITY'), 'règle sévérité');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('OVERRIDES bible §2'), 'override');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('NEVER report [BLOQUANT] for material'), 'jamais BLOQUANT API');
+});
+
 // v35 : échelle/unités/norme de données — ne plus conclure « à compléter »
 test('v35 échelle + unités exposées, cartouche_etat honnête', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('infos.echelle_vues'), 'échelle');
