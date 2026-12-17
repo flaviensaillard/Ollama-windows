@@ -222,7 +222,16 @@ jobs:
       - name: Compiler l'installeur (Python embarqué + NSIS)
         working-directory: millwright-src
         shell: bash
-        run: npm run dist
+        run: |
+          set +e
+          npm run dist > dist-out.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "npm run dist a échoué rc=$rc"
+            tail -60 dist-out.log
+            echo "::error title=npm dist::$(tail -c 3400 dist-out.log | tr '\n' '~')"
+          fi
+          exit $rc
 
       - name: Publier la release GitHub
         shell: bash
