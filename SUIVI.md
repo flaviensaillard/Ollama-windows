@@ -5,15 +5,16 @@
 
 ## État courant (2026-12-17)
 
-- **Version livrée** : `audit-v22` (étape26) — build **50013721118** ✓ (exe 113 838 968 o @08:51Z)
+- **Version livrée** : `audit-v23` (étape27) — build **50020266221** (en cours → voir plus bas)
 - **Tag release** : `assistant-flavien-v0.2.134` (assets écrasés à chaque ship)
 - **Gates** : pytest **111/111**, `tsc` **0**, `npm test` **212/0**, `build:main` 0
 - **Dépôt Millwright complet** : branche **`millwright-dev`** de ce dépôt (dernier = `08144ac`)
-- **Workflow** : `.github/workflows/build-flavien.yml` = **26 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v22)
+- **Workflow** : `.github/workflows/build-flavien.yml` = **27 étapes** `git apply` (fix-gemini-xmeta … fix-audit-v23)
 
 ### Versions récentes (tampon `audit-vNN` = preuve du run)
 | N° | Contenu | Build |
 |---|---|---|
+| v23 | checklist canonique ANALYZE_CHECKLIST + sévérités fixes (stabilisation rapports) | 50020266221 |
 | v22 | KeyError `erreurs_detail` (setdefault) + probe segments dans `_state` | 50013721118 ✓ |
 | v21 | repli EquationMgr + sonde dd + réparation noms corrompus + règle moletage | 49999489643 ✓ |
 | v20 | probe croquis (segments) + conseil honnête + règle OUI/NON | 49832207037 ✓ |
