@@ -426,18 +426,21 @@ def test_v35_get3_temp_et_echantillon():
     Fix : copie t_nm/t_snm pour Get3, clés vides filtrées, échantillon brut
     dans le résumé (preuve terrain), échelle/unités exposées."""
     src = open(A.__file__, encoding="utf-8").read()
-    # les5 sites Get3 passent une COPIE (nm/sn jamais ByRef)
-    assert src.count("t_nm = nm : cpm") == 4, "doc/config/pièce×2"
-    assert src.count("t_snm = snm : cpmS.Get3") == 1
-    assert src.count(": cpmPC.Get3 t_nm") == 1
+    # v36 : For Each + CStr (nm/sn jamais en index direct ni ByRef)
+    assert src.count("For Each nm In") == 4, "doc/config/pièce×2"
+    assert src.count("For Each snm In") == 1, "feuille"
+    assert src.count("t_nm = CStr(nm)") == 4
     for interdit in ("cpm.Get3 nm,", "cpmP.Get3 nm,", "cpmCfg.Get3 nm,",
-                     "cpmPC.Get3 nm,", "cpmS.Get3 snm,"):
-        assert interdit not in src, f"Get3 ByRef direct: {interdit}"
+                     "cpmPC.Get3 nm,", "cpmS.Get3 snm,",
+                     "nm = names(i)", "nm = namesP(i)", "nm = namesCfg(i)",
+                     "nm = namesPC(i)", "snm = namesS(i)"):
+        assert interdit not in src, f"accès direct: {interdit}"
     assert 'brut.append(ln[:100])' in src          # échantillon brut
-    assert '"VSCALE|"' in src                      # échelle par vue
-    assert 'echelle_vues' in src and '"unites"' in src
+    assert 'kind == "DBG"' in src and "TypeName(" in src  # dbg TypeName/éléments
+    assert 'ScaleDecimal' in src and 'GetCurrentSheet' in src  # échelle canal prouvé
+    assert 'isinstance(u, int)' in src             # unités : entier sinon rien
     assert 'cartouche_etat' in src                 # jamais de {"": ""} au modèle
-    assert 'audit-v35' in src
+    assert 'audit-v36' in src
 
 
 # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
