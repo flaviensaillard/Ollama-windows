@@ -1,4 +1,4 @@
-name: 🇫🇷 Build Assistant Solidworks Flavien
+name: 🇫🇷 Build Alice Solidworks assistante
 
 on:
   push:
@@ -199,6 +199,14 @@ jobs:
         working-directory: millwright-src
         shell: bash
         run: git apply ../fix-audit-v30.patch
+      - name: "fix-audit-v31 (Alice : persona + vues premier angle + Matériau config)"
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v31.patch
+      - name: Logo Alice (icône + logo sidebar)
+        run: |
+          cp "Logo application.png" millwright-src/src/renderer/assets/logo.png
+          cp reference-plans/alice-icon.ico millwright-src/assets/icon.ico
 
       - name: Node.js 20
         uses: actions/setup-node@v4
@@ -231,8 +239,8 @@ jobs:
           TAG="assistant-flavien-v0.2.134"
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
-              --title "Assistant Solidworks Flavien v0.2.134 (build FR)" \
-              --notes "Build Windows de votre fork Millwright : interface 100% en francais, nom Assistant Solidworks Flavien, moteur complet (Python embarque + pywin32 + Pillow). Installeur NSIS + version portable ZIP. Appliquez-le par-dessus l'installation Millwright existante ou installez proprement."
+              --title "Alice Solidworks assistante v0.2.134 (build FR)" \
+              --notes "Build Windows de votre fork Millwright : interface 100% en francais, nom Alice Solidworks assistante, moteur complet (Python embarque + pywin32 + Pillow). Installeur NSIS + version portable ZIP. Appliquez-le par-dessus l'installation Millwright existante ou installez proprement."
           fi
           gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY" --clobber
           echo "RELEASE_OK"
