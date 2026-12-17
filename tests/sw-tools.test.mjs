@@ -108,6 +108,13 @@ test('v31 identité Alice + nommage des vues', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
 });
 
+// v39 : protocole d'audit imposé — captures AVANT synthèse
+test('v39 AUDIT PROTOCOL :2 captures avant synthèse', () => {
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('AUDIT PROTOCOL'), 'protocole');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('analyze_view(recapture=true)'), 'captures');
+  assert.ok(AGENT_SYSTEM_PROMPT.includes('image-only facts'), 'faits image');
+});
+
 // v38 : complétude — une ligne PAR point de checklist, jamais d'omission
 test('v38 gate complétude : ligne par point', () => {
   assert.ok(AGENT_SYSTEM_PROMPT.includes('ONE explicit line per item'), 'ligne par item');

@@ -446,8 +446,14 @@ def test_v35_get3_temp_et_echantillon():
     assert 'ref_diag["vbs_brut"]' in src and 'ref_diag["vbs_dbg"]' in src
     assert 'det.insert(0, "VBS brut' in src         # preuves en tête
     assert "PRIME sur bible §2" in src              # matière jamais BLOQUANT (API)
-    assert 'audit-v38' in src
+    assert 'audit-v39' in src
     assert 'report["infos"]["vbs_diag"]' in src      # preuves dans infos (visible)
+    assert 'etape_suivante' in src                   # protocole outil → synthèse
+    assert '"noms(" + ",".join(_cnt)' in src         # comptes noms python visibles
+    # le swap de noms python est bien testable tel quel
+    s = A._vbs_script({"chemin": "", "vbs_noms": {"doc": ["a"]}}, "x")
+    assert 'names = Array("a")' in s
+    assert 'namesCfg = cpmCfg.GetNames' in s          # blocs sans noms = fallback
     assert A._vbs_arr(['a', 'b"c']) == 'Array("a", "b""c")'
     assert A._vbs_arr([]) == "Array()"
     assert "pièce" in A._vbs_arr(["pièce"])         # cp1252 gère l'accent

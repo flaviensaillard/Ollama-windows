@@ -1675,12 +1675,38 @@ def audit_drawing(ctx: Context, path: str = ""):
             # v38 : MAIS erreurs_detail est en FIN de JSON (tronquée par l'UI)
             # → copie courte dans infos, qui elle est visible dans les pastes
             _d = []
+            _noms = (ref_diag.get("vbs_noms") or {})
+            if _noms:
+                _cnt = []
+                for _k in ("doc", "cfg", "pdoc", "pcfg", "feuilles"):
+                    if _k not in _noms:
+                        continue
+                    _v = _noms[_k]
+                    if isinstance(_v, list):
+                        _cnt.append(f"{_k}={len(_v)}")
+                    elif isinstance(_v, dict):
+                        _cnt.append(f"{_k}={len(_v)}f")
+                    else:
+                        _cnt.append(f"{_k}={'None' if _v is None else _v}")
+                if _cnt:
+                    _d.append("noms(" + ",".join(_cnt) + ")")
             if ref_diag.get("vbs_dbg"):
                 _d.append("dbg: " + " ⏎ ".join(ref_diag["vbs_dbg"]))
             if ref_diag.get("vbs_brut"):
                 _d.append("brut: " + " ⏎ ".join(ref_diag["vbs_brut"]))
             if _d:
                 report["infos"]["vbs_diag"] = " | ".join(_d)[:400]
+            # v39 : PROTOCOLE — sans image, axes/profondeur/Ø sont non
+            # jugeables ; la sortie d'outil (canal prouvé) impose l'étape
+            # suivante plutôt que de laisser le modèle conclure « non vérifié »
+            report["infos"]["etape_suivante"] = (
+                "OBLIGATOIRE avant toute synthèse : analyze_view(recapture=true) "
+                "sur Vue de mise en plan1 PUIS Vue en coupe A-A — axes, "
+                "profondeur de taraudage et Ø/longueur ne sont jugeables QUE "
+                "sur image. Échec du service vision → nouvelle tentative ; "
+                "« non vérifié » seulement après échec répété (le dire en "
+                "première ligne)."
+            )
         if vbs_summary and len(det) < 6:
             det.append(vbs_summary)
         if walk_doc_err and len(det) < 6:
@@ -1756,7 +1782,7 @@ def audit_drawing(ctx: Context, path: str = ""):
                 report["infos"]["unites"] = _un.get(u, str(u))
         except Exception:  # noqa: BLE001
             pass
-        report["build"] = "audit-v38"   # tampon : prouve quelle version a réellement tourné
+        report["build"] = "audit-v39"   # tampon : prouve quelle version a réellement tourné
         return report
     finally:
         if opened_by_us:
