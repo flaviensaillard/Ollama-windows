@@ -175,6 +175,11 @@ jobs:
         shell: bash
         run: git apply ../fix-audit-v25.patch
 
+      - name: fix-audit-v26 (notes toujours + diagnostic matiere +1 outil/tour)
+        working-directory: millwright-src
+        shell: bash
+        run: git apply ../fix-audit-v26.patch
+
       - name: Node.js 20
         uses: actions/setup-node@v4
         with:
