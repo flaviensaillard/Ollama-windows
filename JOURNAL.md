@@ -17,6 +17,21 @@
 
 ## Journal
 
+### 2026-12-15 — Première sonde SolidWorks locale, lecture seule
+
+- Ajout de `train/pilot_solidworks.ps1`, pilote d'UNE `.slddrw` via l'instance
+  SolidWorks visible déjà lancée ; ouverture Silent + ReadOnly ; refus si le
+  dessin est déjà ouvert ; vérifie explicitement `IsOpenedReadOnly`, ne sauvegarde
+  rien, ferme seulement le document ouvert par le script et tente de restaurer
+  le document actif précédent.
+- Écrit un résumé JSON sous `%LOCALAPPDATA%\AliceSolidWorksPilot` avec des
+  hash d'identifiants de chemins, indices de vues, échelles, extensions et
+  existence des références — aucun nom, chemin, dimension ni texte de cartouche.
+  Ce résumé reste local, pas un dataset et pas à téléverser.
+- **Non exécuté ici** : l'environnement de développement n'a pas SolidWorks ni
+  PowerShell Windows. Première exécution utilisateur = test de compatibilité
+  sur un seul dessin ; s'arrêter si l'ouverture lecture seule n'est pas confirmée.
+
 ### 2026-12-15 — Lien dessin→pièce vérifié manuellement dans SolidWorks
 
 - L'utilisateur ouvre une vue d'un `.SLDDRW`, choisit « Ouvrir la pièce » et

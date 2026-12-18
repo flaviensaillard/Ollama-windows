@@ -116,6 +116,27 @@ validera sur un petit échantillon avant tout lot. Les scripts devront ouvrir en
 lecture seule quand l'API le permet et écrire uniquement dans un répertoire de
 sortie séparé.
 
+Première sonde (références et structure des vues seulement, **pas un dataset**) :
+
+```powershell
+# Garder SolidWorks 2023 lancé et visible ; fermer le dessin ciblé sans enregistrer.
+.\train\pilot_solidworks.ps1
+# Le script demandera localement le chemin complet d'un seul .slddrw.
+```
+
+La sonde refuse un dessin déjà ouvert, s'attache à l'instance SolidWorks en
+cours (n'en démarre pas une cachée), demande Silent + ReadOnly, vérifie le mode
+lecture seule, ne sauvegarde jamais et ferme le document qu'elle a elle-même
+ouvert. Elle écrit un JSON **local** sous `%LOCALAPPDATA%\AliceSolidWorksPilot`
+avec des identifiants de chemin hachés, indices de vues, échelles, extensions et
+présence des références — sans chemin, nom, dimension ni texte de plan. Ne pas
+téléverser ce JSON. Le premier essai porte sur un dessin à une feuille ; la
+sonde ne prétend pas encore couvrir toutes les feuilles.
+
+Si SolidWorks ne confirme pas le mode lecture seule ou si l'ouverture échoue,
+le script s'arrête sans lire les données et ne doit pas être contourné ; on
+corrigera la compatibilité avant d'élargir le pilote.
+
 ### C. Étiquettes fiables et banc tenu à l'écart
 
 Pour chaque cas pilote, comparer les faits extraits à la vue du plan et faire
