@@ -675,6 +675,35 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(result[3], "api_returned_values")
         self.assertIn("GetSpecificAnnotation", annotation.flagged_members)
 
+    def test_complete_display_dimension_list_skips_redundant_annotation_dimension_calls(self):
+        class UnavailableSpecificDimension(FakeAnnotation):
+            def __init__(self):
+                super().__init__(1, FakeDisplayDimension())
+                self.specific_calls = 0
+
+            def GetSpecificAnnotation(self):
+                self.specific_calls += 1
+                raise RuntimeError("unneeded specific annotation")
+
+        annotation = UnavailableSpecificDimension()
+
+        class AnnotatedView(FakeView):
+            def GetFirstAnnotation2(self):
+                return annotation
+
+        class Drawing:
+            def GetFirstView(self):
+                return AnnotatedView()
+
+        reader = snapshot.SnapshotReader()
+        views, _, status = snapshot.collect_view_chain(
+            reader, Drawing(), "Sheet1", "C:/private/sample.slddrw")
+        self.assertEqual(status, "api_returned_values")
+        self.assertEqual(views[0]["dimensions_status"], "api_returned_values")
+        self.assertEqual(len(views[0]["dimensions"]), 1)
+        self.assertEqual(annotation.specific_calls, 0)
+        self.assertEqual(reader.errors, [])
+
     def test_annotation_traversal_is_a_fallback_for_dimensions_and_notes(self):
         views, _, status = snapshot.collect_view_chain(
             snapshot.SnapshotReader(), FakeAnnotationOnlyDrawing(), "Sheet1",

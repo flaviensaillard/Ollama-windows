@@ -168,8 +168,12 @@ comme une commande après `PS>` ; l'espace dans le chemin sera alors accepté.
 Le snapshot suit uniquement les références vues par SolidWorks ; il ne cherche
 pas un fichier homonyme et ne scanne pas le dossier plat. Il tente d'extraire
 les vues/échelles, cotes et fragments de texte, notes/annotations et propriétés
-générales du dessin. Pour les informations associées à une feuille, il rapproche
-`ISheet.CustomPropertyView` des vues réellement exposées par `ISheet.GetViews`,
+générales du dessin. `GetDisplayDimensions` est la source primaire des cotes ;
+le parcours des annotations ne sert de repli pour ces cotes que si cette source
+échoue ou reste incomplète, afin d'éviter une seconde lecture COM redondante.
+Les annotations et les notes restent parcourues. Pour les informations associées
+à une feuille, il rapproche `ISheet.CustomPropertyView` des vues réellement
+exposées par `ISheet.GetViews`,
 puis suit la vue vers le modèle et sa configuration ; le nom de feuille n'est
 pas passé comme nom de configuration. Une vue, configuration ou référence
 absente/ambiguë n'est pas devinée. Il relève aussi la matière exposée par l'API,

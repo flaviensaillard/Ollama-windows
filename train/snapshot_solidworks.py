@@ -311,19 +311,7 @@ class SnapshotReader:
         return ok, value
 
     def cast_interface(self, obj, interface: str, section: str,
-                       error_context: str | None = None, member: str | None = None):
-        late_bound = getattr(typeinfo, "is_late_bound", None) if typeinfo is not None else None
-        if callable(late_bound):
-            try:
-                if late_bound(obj):
-                    if member:
-                        self.flag_member(obj, member)
-                    else:
-                        self.flag(obj, interface, section)
-                    return obj
-            except Exception:  # noqa: BLE001 - keep trying the compatible rebinding paths
-                pass
-
+                       error_context: str | None = None):
         failures = []
         caster = getattr(win32_client, "CastTo", None) if win32_client is not None else None
         if callable(caster):
@@ -364,8 +352,23 @@ class SnapshotReader:
         if ok:
             return True, value, obj
         used_obj = obj
+        final_exc = exc
         if isinstance(exc, AttributeError):
-            casted = self.cast_interface(obj, interface, section, error_context, member)
+            late_bound = getattr(typeinfo, "is_late_bound", None) if typeinfo is not None else None
+            try:
+                is_late_bound = callable(late_bound) and late_bound(obj)
+            except Exception:  # noqa: BLE001 - continue with interface rebinding
+                is_late_bound = False
+            if is_late_bound:
+                self.flag_member(obj, member)
+                ok_flagged, value_flagged, flagged_exc = self.call_result(obj, member, *args)
+                if ok_flagged:
+                    self.binding_fallbacks[(interface, error_context)] += 1
+                    return True, value_flagged, obj
+                if flagged_exc is not None:
+                    final_exc = flagged_exc
+
+            casted = self.cast_interface(obj, interface, section, error_context)
             if casted is not None:
                 used_obj = casted
                 ok_cast, value_cast, cast_exc = self.call_result(casted, member, *args)
@@ -373,9 +376,9 @@ class SnapshotReader:
                     self.binding_fallbacks[(interface, error_context)] += 1
                     return True, value_cast, casted
                 if cast_exc is not None:
-                    self.note_error(section, member, cast_exc, error_context)
-        if exc is not None:
-            self.note_error(section, member, exc, error_context)
+                    final_exc = cast_exc
+        if final_exc is not None:
+            self.note_error(section, member, final_exc, error_context)
         return False, None, used_obj
 
     def flag(self, obj, interface: str, section: str) -> None:
@@ -587,7 +590,9 @@ class SnapshotReader:
         return records, "api_returned_values" if records else "api_returned_empty"
 
     def collect_annotations(self, view, view_id: str, section: str,
-                            configuration: str | None = None) -> tuple[list[dict], list[dict], list[dict], str]:
+                            configuration: str | None = None,
+                            include_dimension_fallback: bool = True
+                            ) -> tuple[list[dict], list[dict], list[dict], str]:
         annotation_records: list[dict] = []
         note_records: list[dict] = []
         dimension_records: list[dict] = []
@@ -614,12 +619,18 @@ class SnapshotReader:
             type_name_value = as_string(type_name) if ok_type_name else None
             annotation_name, _ = self.get_first_string(annotation, ("GetName",), section)
             position = self.position(annotation, section)
-            self.flag_member(annotation, "GetSpecificAnnotation")
-            ok_specific, specific = self.call(annotation, "GetSpecificAnnotation",
-                                              section=section, record_error=True)
+            needs_dimension = (annotation_type == -1 or
+                               (annotation_type == 1 and include_dimension_fallback))
+            needs_note = annotation_type in (2, -1)
+            ok_specific = False
+            specific = None
+            if needs_dimension or needs_note:
+                self.flag_member(annotation, "GetSpecificAnnotation")
+                ok_specific, specific = self.call(annotation, "GetSpecificAnnotation",
+                                                  section=section, record_error=True)
             specific_text = None
             if ok_specific and specific is not None:
-                if annotation_type in (1, -1):
+                if needs_dimension:
                     annotation_context = ("annotation_type_1" if annotation_type == 1
                                           else "annotation_type_unknown")
                     dimension = self.dimension_record(
@@ -629,7 +640,7 @@ class SnapshotReader:
                         if dimension.get("position_system_units") is None:
                             dimension["position_system_units"] = position
                         self.add_dimension_unique(dimension_records, dimension)
-                if annotation_type in (2, -1):
+                if needs_note:
                     note = self.note_record(specific, view_id, "annotation_traversal",
                                             annotation_type, position, section)
                     if note is not None:
@@ -1080,8 +1091,13 @@ def collect_view_chain(reader: SnapshotReader, drawing, sheet_name: str,
         section = f"view:{view_id}"
         dims, dims_status = reader.collect_dimensions(view, view_id, section, configuration)
         display_dimensions_status = dims_status
+        # Annotation dimensions supplement an incomplete primary list, not a clean one.
+        primary_dimension_issue = reader.dimension_issue_status(section, bool(dims))
+        include_annotation_dimension_fallback = (
+            display_dimensions_status != "api_returned_values" or primary_dimension_issue is not None)
         ann_records, ann_notes, ann_dims, ann_status = reader.collect_annotations(
-            view, view_id, section, configuration)
+            view, view_id, section, configuration,
+            include_dimension_fallback=include_annotation_dimension_fallback)
         note_records, notes_status = reader.collect_notes(view, view_id, section)
         for note in ann_notes:
             reader.add_unique(note_records, note, ("view_id", "text"))
