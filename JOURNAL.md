@@ -21,6 +21,19 @@
 
 ## Journal
 
+### 2026-12-15 — Diagnostic détaillé confirmé sans données sensibles
+
+- Essai Windows après `f8b3156` : statut toujours `SNAPSHOT_PARTIAL`, mais la
+  fermeture est correcte (`1` référence fermée en lecture seule, `0` laissée ouverte).
+  La catégorie de dimension générique a disparu après traitement du `None` normal
+  de la vue de format de feuille.
+- Diagnostic restant : scope propriété `sheet` indisponible ; erreurs API groupées
+  sans détail privé : `features/GetText/com_error:1`, `properties/Get3/com_error:1`,
+  `view/GetDimension2/GetDimension/RuntimeError:3`, `view/GetText/com_error:3`.
+  Aucun JSON demandé ou communiqué.
+- Ne pas demander de nouvel essai immédiatement. Analyser/corriger ces limites API
+  et le scope feuille dans le code avant de solliciter l'utilisateur.
+
 ### 2026-12-15 — Première lecture des erreurs API, affiner le diagnostic de portée
 
 - Nouvel essai Windows : nettoyage toujours confirmé (`closed_read_only: 1`,
@@ -30,10 +43,10 @@
 - Le premier `GetFirstView` est la vue de format de feuille ; un résultat `None` sans
   cotes sur cette vue peut être un résultat vide normal. Le statut d'extraction le
   traite désormais ainsi tout en gardant le résultat API brut dans le rapport.
-- La prochaine ligne de diagnostic indique la vue de format vs les vues de dessin,
-  le scope générique document/feuille et la section API générique, sans nom de feuille,
-  propriété, texte métier ni chemin. 15 tests simulés réussissent ; un dernier essai
-  Windows est nécessaire pour confirmer ces distinctions.
+- La ligne de diagnostic distingue maintenant les vues de format/dessin, les scopes
+  génériques document/feuille et les sections API, sans nom de feuille, propriété,
+  texte métier ni chemin. L'essai Windows suivant a confirmé ces distinctions ;
+  15 tests simulés réussissent.
 
 ### 2026-12-15 — Diagnostics API enrichis sans exposer les données du plan
 
