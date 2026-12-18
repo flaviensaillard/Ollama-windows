@@ -168,11 +168,13 @@ comme une commande après `PS>` ; l'espace dans le chemin sera alors accepté.
 Le snapshot suit uniquement les références vues par SolidWorks ; il ne cherche
 pas un fichier homonyme et ne scanne pas le dossier plat. Il tente d'extraire
 les vues/échelles, cotes et fragments de texte, notes/annotations et propriétés
-générales du dessin. Pour les informations associées à une feuille, il suit la
-vue choisie par SolidWorks vers le modèle et sa configuration ; le nom de feuille
-n'est pas passé comme nom de configuration. Il relève aussi la matière exposée
-par l'API, les fonctions/features et les équations des modèles directs. Il vérifie
-chaque ouverture de modèle en lecture seule ; aucune source n'est enregistrée.
+générales du dessin. Pour les informations associées à une feuille, il rapproche
+`ISheet.CustomPropertyView` des vues réellement exposées par `ISheet.GetViews`,
+puis suit la vue vers le modèle et sa configuration ; le nom de feuille n'est
+pas passé comme nom de configuration. Une vue, configuration ou référence
+absente/ambiguë n'est pas devinée. Il relève aussi la matière exposée par l'API,
+les fonctions/features et les équations des modèles directs. Il vérifie chaque
+ouverture de modèle en lecture seule ; aucune source n'est enregistrée.
 Le script ferme le dessin qu'il a ouvert, puis vérifie à nouveau les documents
 SolidWorks présents par leur chemin complet. Il ne ferme qu'une référence nouvelle
 encore ouverte et confirmée en lecture seule ; si SolidWorks l'a déjà fermée avec
@@ -190,9 +192,13 @@ une ligne de diagnostic agrégée sans données du plan.
 Tu peux me communiquer uniquement la ligne `SNAPSHOT_WRITTEN` ou
 `SNAPSHOT_PARTIAL`, les compteurs et, si elle apparaît, la ligne `Partial
 categories (safe diagnostics)`. Cette ligne contient uniquement des catégories,
-états, comptes agrégés, méthodes API, types d'erreur et codes HRESULT numériques ;
-elle exclut les noms de propriétés, les noms de feuille/vue, les chemins et les
-valeurs métier. Ne partage jamais le JSON.
+états, comptes agrégés, interfaces COM autorisées, méthodes API, types d'erreur
+et codes HRESULT numériques ; elle exclut les noms de propriétés, les noms de
+feuille/vue, les chemins et les valeurs métier. Un élément
+`com_binding_fallbacks=...` indique qu'un appel ayant levé `AttributeError`
+sur le proxy COM a réussi après conversion vers l'interface SolidWorks
+correspondante ; ce repli réussi n'est pas, à lui seul, une erreur. Ne partage
+jamais le JSON.
 
 Ce snapshot n'est ni un audit visuel ni un dataset. Il ne tranche pas la présence
 d'axes, le sens des hachures, les symboles Ø/longueur, les profondeurs de

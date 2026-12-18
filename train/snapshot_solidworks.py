@@ -33,6 +33,10 @@ DIMENSION_TEXT_PARTS = (
     ("callout_above", 3),
     ("callout_below", 4),
 )
+SAFE_ERROR_CONTEXTS = frozenset({
+    "GetDisplayDimensions", "annotation_type_1", "annotation_type_unknown",
+    "feature_display_dimension", "sheet_property_source",
+})
 
 # Loaded only on Windows, after the launcher selected Alice's pywin32 runtime.
 win32_client = None
@@ -236,14 +240,18 @@ class SnapshotReader:
 
     def __init__(self) -> None:
         self.errors: list[dict] = []
-        self._error_index: dict[tuple[str, str, str, str | None], dict] = {}
+        self._error_index: dict[tuple[str, str, str, str | None, str | None], dict] = {}
         self.omitted_error_count = 0
         self.dimension_issues_by_section: dict[str, set[str]] = {}
+        self.binding_fallbacks: Counter[tuple[str, str]] = Counter()
         self.truncations: list[str] = []
 
-    def note_error(self, section: str, member: str, exc: Exception) -> None:
+    def note_error(self, section: str, member: str, exc: Exception,
+                   error_context: str | None = None) -> None:
         hresult = com_hresult(exc)
-        key = (section, member, type(exc).__name__, hresult)
+        context = (error_context if isinstance(error_context, str)
+                   and error_context in SAFE_ERROR_CONTEXTS else None)
+        key = (section, member, type(exc).__name__, hresult, context)
         existing = self._error_index.get(key)
         if existing is not None:
             existing["count"] += 1
@@ -255,6 +263,8 @@ class SnapshotReader:
                  "exception_type": type(exc).__name__, "count": 1}
         if hresult is not None:
             entry["hresult"] = hresult
+        if context is not None:
+            entry["context"] = context
         self.errors.append(entry)
         self._error_index[key] = entry
 
@@ -286,14 +296,54 @@ class SnapshotReader:
         return True, (value, getattr(raw_out, "value", None),
                       getattr(resolved_out, "value", None))
 
-    def call(self, obj, member: str, *args, section: str = "COM",
-             record_error: bool = False) -> tuple[bool, Any]:
+    def call_result(self, obj, member: str, *args) -> tuple[bool, Any, Exception | None]:
         try:
-            return True, sw_get(obj, member, *args)
+            return True, sw_get(obj, member, *args), None
         except Exception as exc:  # noqa: BLE001
-            if record_error:
-                self.note_error(section, member, exc)
-            return False, None
+            return False, None, exc
+
+    def call(self, obj, member: str, *args, section: str = "COM",
+             record_error: bool = False,
+             error_context: str | None = None) -> tuple[bool, Any]:
+        ok, value, exc = self.call_result(obj, member, *args)
+        if not ok and record_error and exc is not None:
+            self.note_error(section, member, exc, error_context)
+        return ok, value
+
+    def cast_interface(self, obj, interface: str, section: str,
+                       error_context: str | None = None):
+        caster = getattr(win32_client, "CastTo", None) if win32_client is not None else None
+        if not callable(caster):
+            return None
+        try:
+            casted = caster(obj, interface)
+        except Exception as exc:  # noqa: BLE001
+            self.note_error(section, f"CastTo:{interface}", exc, error_context)
+            return None
+        if casted is None or casted is False:
+            return None
+        self.flag(casted, interface, section)
+        return casted
+
+    def call_interface_member(self, obj, interface: str, member: str, *args,
+                              section: str, error_context: str) -> tuple[bool, Any, Any]:
+        ok, value, exc = self.call_result(obj, member, *args)
+        if ok:
+            return True, value, obj
+        used_obj = obj
+        if isinstance(exc, AttributeError):
+            casted = self.cast_interface(obj, interface, section, error_context)
+            if casted is not None:
+                used_obj = casted
+                ok_cast, value_cast, cast_exc = self.call_result(casted, member, *args)
+                if ok_cast:
+                    self.binding_fallbacks[(interface, error_context)] += 1
+                    return True, value_cast, casted
+                if cast_exc is not None:
+                    self.note_error(section, member, cast_exc, error_context)
+        if exc is not None:
+            self.note_error(section, member, exc, error_context)
+        return False, None, used_obj
 
     def flag(self, obj, interface: str, section: str) -> None:
         try:
@@ -340,7 +390,8 @@ class SnapshotReader:
         identity_fields = ("view_id", "dimension_name", "system_value", "display_text_parts")
         self.add_unique(records, record, identity_fields)
 
-    def dimension_text_parts(self, display_dimension, section: str) -> tuple[dict, dict, str]:
+    def dimension_text_parts(self, display_dimension, section: str,
+                             error_context: str) -> tuple[dict, dict, str, Any]:
         """Read the supported text fragments; GetText requires a WhichText argument.
 
         The API's `swDimensionTextAll` value (0) is not valid for GetText, and the
@@ -352,8 +403,9 @@ class SnapshotReader:
         any_success = False
         any_error = False
         for part_name, part_id in DIMENSION_TEXT_PARTS:
-            ok, value = self.call(display_dimension, "GetText", part_id,
-                                  section=section, record_error=True)
+            ok, value, display_dimension = self.call_interface_member(
+                display_dimension, "IDisplayDimension", "GetText", part_id,
+                section=section, error_context=error_context)
             states[part_name] = api_value_state(ok, value)
             values[part_name] = as_string(value) if ok else None
             any_success = any_success or ok
@@ -364,19 +416,23 @@ class SnapshotReader:
             status = "api_returned_values"
         else:
             status = "api_returned_empty"
-        return values, states, status
+        return values, states, status, display_dimension
 
     def dimension_record(self, display_dimension, view_id: str, source: str,
-                         section: str, configuration: str | None = None) -> dict | None:
+                         section: str, configuration: str | None = None,
+                         error_context: str | None = None) -> dict | None:
         if display_dimension is None:
             return None
+        context = error_context or source
         self.flag(display_dimension, "IDisplayDimension", section)
-        ok_dimension2, dimension = self.call(display_dimension, "GetDimension2", 0,
-                                             section=section, record_error=True)
+        ok_dimension2, dimension, display_dimension = self.call_interface_member(
+            display_dimension, "IDisplayDimension", "GetDimension2", 0,
+            section=section, error_context=context)
         ok_fallback = True
         if not ok_dimension2 or dimension is None:
-            ok_fallback, fallback = self.call(display_dimension, "GetDimension",
-                                              section=section, record_error=True)
+            ok_fallback, fallback, display_dimension = self.call_interface_member(
+                display_dimension, "IDisplayDimension", "GetDimension",
+                section=section, error_context=context)
             if ok_fallback and fallback is not None:
                 dimension = fallback
         if dimension is None:
@@ -399,12 +455,16 @@ class SnapshotReader:
         type_value = (int(dimension_type) if isinstance(dimension_type, (int, float))
                       and not isinstance(dimension_type, bool) else as_string(dimension_type)) if ok_type else None
 
-        text_parts, text_part_states, text_status = self.dimension_text_parts(
-            display_dimension, section)
+        text_parts, text_part_states, text_status, display_dimension = self.dimension_text_parts(
+            display_dimension, section, context)
         if text_status in ("api_error", "partial_api_error"):
             self.note_dimension_issue(section, "api_error")
         annotation = None
-        ok_ann, candidate = self.call(display_dimension, "GetAnnotation", section=section)
+        ok_ann, candidate, display_dimension = self.call_interface_member(
+            display_dimension, "IDisplayDimension", "GetAnnotation",
+            section=section, error_context=context)
+        if not ok_ann:
+            self.note_dimension_issue(section, "api_error")
         if ok_ann and candidate is not None:
             annotation = candidate
         position = self.position(annotation, section) if annotation is not None else None
@@ -511,8 +571,11 @@ class SnapshotReader:
             specific_text = None
             if ok_specific and specific is not None:
                 if annotation_type in (1, -1):
-                    dimension = self.dimension_record(specific, view_id, "annotation_traversal",
-                                                      section, configuration)
+                    annotation_context = ("annotation_type_1" if annotation_type == 1
+                                          else "annotation_type_unknown")
+                    dimension = self.dimension_record(
+                        specific, view_id, "annotation_traversal", section, configuration,
+                        error_context=annotation_context)
                     if dimension is not None:
                         if dimension.get("position_system_units") is None:
                             dimension["position_system_units"] = position
@@ -595,7 +658,7 @@ class SnapshotReader:
         return result
 
     def collect_sheet_property_source(self, drawing, sheet_name: str,
-                                      views: list[dict]) -> dict:
+                                      views: list[dict], drawing_path: str) -> dict:
         """Resolve sheet-linked custom information through ISheet.CustomPropertyView.
 
         IModelDocExtension.CustomPropertyManager accepts a configuration name, not
@@ -603,9 +666,9 @@ class SnapshotReader:
         view and are read from that view's referenced model/configuration instead.
         """
         result = {"sheet_name": sheet_name, "status": "sheet_unavailable",
-                  "custom_property_view": None, "source_view_id": None,
-                  "source_model_id": None, "source_configuration": None,
-                  "model_property_scope": None}
+                  "custom_property_view": None, "sheet_view_count": None,
+                  "source_view_id": None, "source_model_id": None,
+                  "source_configuration": None, "model_property_scope": None}
         ok_sheet, sheet = self.call(drawing, "Sheet", sheet_name,
                                     section="sheet_properties", record_error=True)
         if not ok_sheet:
@@ -629,23 +692,91 @@ class SnapshotReader:
             result["status"] = "custom_property_view_unset"
             return result
 
-        matches = [view for view in views
-                   if isinstance(view.get("view_name"), str)
-                   and view["view_name"].casefold() == view_name.strip().casefold()]
-        if not matches:
+        ok_views, sheet_views, sheet = self.call_interface_member(
+            sheet, "ISheet", "GetViews", section="sheet_properties",
+            error_context="sheet_property_source")
+        if not ok_views:
+            result["status"] = "sheet_views_api_error"
+            return result
+        is_collection, sheet_view_items = sequence_items(sheet_views)
+        if not is_collection:
+            result["status"] = "sheet_views_unexpected_result_type"
+            return result
+        result["sheet_view_count"] = len(sheet_view_items)
+        normalized_property_view = view_name.strip().casefold()
+        sheet_view_matches = []
+        # Dynamic COM aliases can disagree; match the property against every supported name.
+        for sheet_view in sheet_view_items:
+            if sheet_view is None:
+                continue
+            self.flag(sheet_view, "IView", "sheet_properties")
+            matched_name = None
+            for member in ("GetName2", "Name", "GetName"):
+                ok_name, raw_name = self.call(sheet_view, member, section="sheet_properties")
+                candidate_name = as_string(raw_name) if ok_name else None
+                if (candidate_name and
+                        candidate_name.strip().casefold() == normalized_property_view):
+                    matched_name = candidate_name
+                    break
+            if matched_name is not None:
+                sheet_view_matches.append((sheet_view, matched_name))
+        if not sheet_view_matches:
             result["status"] = "custom_property_view_unmatched"
             return result
-        if len(matches) != 1:
+        if len(sheet_view_matches) != 1:
             result["status"] = "custom_property_view_ambiguous"
             return result
-        source_view = matches[0]
-        result["source_view_id"] = source_view.get("view_id")
-        result["source_model_id"] = source_view.get("model_id")
-        result["source_configuration"] = source_view.get("referenced_configuration")
-        if not result["source_model_id"]:
+
+        selected_view, selected_name = sheet_view_matches[0]
+        chain_matches = [view for view in views
+                         if isinstance(view.get("view_name"), str)
+                         and view["view_name"].strip().casefold() == selected_name.strip().casefold()]
+        source_view = chain_matches[0] if len(chain_matches) == 1 else None
+        if source_view is not None:
+            model_id = source_view.get("model_id")
+            configuration = source_view.get("referenced_configuration")
+        else:
+            ok_config, raw_config = self.call(
+                selected_view, "ReferencedConfiguration", section="sheet_properties",
+                record_error=True)
+            configuration = as_string(raw_config) if ok_config else None
+            ok_doc, model_doc = self.call(
+                selected_view, "ReferencedDocument", section="sheet_properties",
+                record_error=True)
+            raw_model_path = ""
+            if ok_doc and model_doc is not None:
+                ok_path, path_value = self.call(
+                    model_doc, "GetPathName", section="sheet_properties", record_error=True)
+                if ok_path:
+                    raw_model_path = as_string(path_value) or ""
+            if not raw_model_path:
+                ok_path, path_value = self.call(
+                    selected_view, "GetReferencedModelName", section="sheet_properties",
+                    record_error=True)
+                if ok_path:
+                    raw_model_path = as_string(path_value) or ""
+            model_path = resolve_model_reference(raw_model_path, drawing_path) if raw_model_path else ""
+            model_id = path_id(model_path) if model_path else None
+        if source_view is None and model_id and isinstance(configuration, str):
+            source_identity_matches = [view for view in views
+                                      if view.get("model_id") == model_id
+                                      and view.get("referenced_configuration") == configuration]
+            if len(source_identity_matches) == 1:
+                source_view = source_identity_matches[0]
+        if source_view is not None:
+            result["source_view_id"] = source_view.get("view_id")
+        result["source_model_id"] = model_id
+        result["source_configuration"] = configuration
+        if not model_id:
             result["status"] = "source_view_has_no_model"
             return result
-        configuration = result["source_configuration"]
+        if not isinstance(configuration, str):
+            result["status"] = "source_configuration_unavailable"
+            return result
+        referenced_model_ids = {view.get("model_id") for view in views if view.get("model_id")}
+        if model_id not in referenced_model_ids:
+            result["status"] = "source_model_not_in_view_chain"
+            return result
         result["model_property_scope"] = (
             f"model_configuration:{configuration}" if configuration else "model_document")
         result["status"] = "resolved_model_view"
@@ -1079,7 +1210,7 @@ def inspect_drawing(drawing_path: str) -> dict:
         # A sheet name is not a CustomPropertyManager configuration name. Resolve
         # each sheet's configured source view, then link it to the model scopes below.
         sheet_property_sources = [reader.collect_sheet_property_source(
-            drawing_doc, name, views) for name in sheet_names]
+            drawing_doc, name, views, target) for name in sheet_names]
 
         model_results: list[dict] = []
         for position, (model_key, ref) in enumerate(references.items()):
@@ -1213,6 +1344,10 @@ def inspect_drawing(drawing_path: str) -> dict:
             },
             "direct_model_references": model_results,
             "extraction_errors": reader.errors,
+            "interface_binding_fallbacks": [
+                {"interface": interface, "context": context, "count": count}
+                for (interface, context), count in sorted(reader.binding_fallbacks.items())
+            ],
             "truncations": sorted(set(reader.truncations)),
             "visual_review": {
                 "performed": False,
@@ -1420,17 +1555,39 @@ def safe_partial_diagnostics(report: dict) -> str:
                 member_token, exception_token = member, exception_type
             else:
                 member_token, exception_token = "redacted", "redacted"
+            raw_context = error.get("context")
+            context = (raw_context if isinstance(raw_context, str)
+                       and raw_context in SAFE_ERROR_CONTEXTS else "unspecified")
             count = error.get("count", 1)
             occurrences = (count if isinstance(count, int) and not isinstance(count, bool)
                            and count > 0 else 1)
-            error_kinds[(section_group, member_token, exception_token, hresult)] += occurrences
+            error_kinds[(section_group, member_token, exception_token, hresult, context)] += occurrences
         visible_kinds = sorted(error_kinds.items())[:12]
-        summary = [f"{section}/{member}/{exception}/{hresult}:{count}"
-                   for (section, member, exception, hresult), count in visible_kinds]
+        summary = [f"{section}/{member}/{exception}/{hresult}/{context}:{count}"
+                   for (section, member, exception, hresult, context), count in visible_kinds]
         remaining = len(error_kinds) - len(visible_kinds)
         if remaining > 0:
             summary.append(f"other_api_error_kinds={remaining}")
         reasons.append("api_error_kinds=" + ",".join(summary))
+    fallbacks = report.get("interface_binding_fallbacks", [])
+    if fallbacks:
+        fallback_counts = Counter()
+        safe_interfaces = {"IDisplayDimension", "IDimension", "ISheet", "IView"}
+        for fallback in fallbacks:
+            if not isinstance(fallback, dict):
+                continue
+            interface = fallback.get("interface")
+            interface = (interface if isinstance(interface, str) and interface in safe_interfaces
+                         else "other")
+            raw_context = fallback.get("context")
+            context = raw_context if isinstance(raw_context, str) and raw_context in SAFE_ERROR_CONTEXTS else "unspecified"
+            count = fallback.get("count", 1)
+            occurrences = (count if isinstance(count, int) and not isinstance(count, bool)
+                           and count > 0 else 1)
+            fallback_counts[(interface, context)] += occurrences
+        tokens = [f"{interface}/{context}:{count}"
+                  for (interface, context), count in sorted(fallback_counts.items())]
+        reasons.append("com_binding_fallbacks=" + ",".join(tokens))
     return "; ".join(reasons) if reasons else "none"
 
 
