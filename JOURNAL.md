@@ -17,6 +17,26 @@
 
 ## Journal
 
+### 2026-12-18 — Baseline qwen2.5:3b = 7/18 + banc v2 (final forcé)
+
+- **Premier run du banc sur la machine utilisateur** (Ollama local) :
+  **SCORE 7/18** — trace `analyze_view ×10` (budget épuisé), **jamais**
+  `read_guidance` ni `audit_drawing`, **synthèse vide**. Diagnostic :
+  1. **sélection d'outil cassée** (fixation sur `analyze_view`, ignore le
+     protocole AUDIT PROTOCOL) ;
+  2. **aucune convergence** (pas de synthèse) ;
+  3. cause probable aggravante : **défaut Ollama `num_ctx=4096`** tronque le
+     gros prompt système d'Alice → les règles de protocole peuvent être
+     coupées → **étape3 : `setx OLLAMA_CONTEXT_LENGTH 8192` + relance
+     Ollama**.
+- **Banc v2** : tour final **sans outils** forcé à budget épuisé (fidèle
+  agent-loop-sidecar « a final no-tools turn produces a summary ») — un
+  boucleur a maintenant sa synthèse notée. Selftest : parfait **18/18**,
+  fautif **6/18**, boucleur **15/18** (final forcé ✓) — tout vert.
+- Prochaine mesure : re-run après le fix de contexte (étape3) → puis
+  étape4 (dataset ciblé sur ces2 défaillances : sélection d'outil +
+  convergence).
+
 ### 2026-12-18 — Étape 2 : banc d'éval baseline (Alice × Ollama)
 
 - **Projet IA locale dédiée SolidWorks** (décision utilisateur : garder Alice,

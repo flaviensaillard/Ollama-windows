@@ -86,12 +86,14 @@ function toolResult(name) {
 }
 
 // ── Boucle agent (fidèle à agent-loop-sidecar : L3 chaque tour) ────────────
-async function chat(messages, model, fetchFn) {
+async function chat(messages, model, fetchFn, withTools = true) {
   const t0 = Date.now();
+  const body = { model, messages, temperature: 0, stream: false };
+  if (withTools) body.tools = TOOLS;
   const res = await fetchFn(`${URL_BASE}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, tools: TOOLS, temperature: 0, stream: false }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
@@ -139,6 +141,23 @@ async function runAgent(fetchFn) {
     }
     final = msg.content ?? '';
     break;
+  }
+  // Alice : budget épuisé → un dernier tour SANS outils force la synthèse
+  // (agent-loop-sidecar : « a final no-tools turn produces a summary »).
+  if (!final) {
+    messages.push({
+      role: 'system',
+      content:
+        "Budget d'appels d'outils épuisé — AUCUN autre appel possible. " +
+        'Réponds MAINTENANT ta synthèse : UNE LIGNE PAR POINT de la checklist ' +
+        '(axes, profondeur, matière, longueur totale & Ø ext, hachures, redondance).',
+    });
+    const { msg, ms, usage: u } = await chat(messages, MODEL, fetchFn, false);
+    msTotal += ms;
+    usage.prompt_tokens += u.prompt_tokens ?? 0;
+    usage.completion_tokens += u.completion_tokens ?? 0;
+    final = msg.content ?? '';
+    trace.push({ turn: 'final-sans-outils', name: '(forced)', args: '' });
   }
   return { final, calls, trace, usage, msTotal };
 }
@@ -238,7 +257,12 @@ const BAD_FINAL = `Cartouche : matière non renseignée [BLOQUANT], champ vide �
 
 function mockFetch(steps, finalText) {
   let i = 0;
-  return async () => {
+  return async (_url, init) => {
+    const body = JSON.parse(init.body);
+    // requête sans outils = tour final forcé → la synthèse
+    if (!body.tools) {
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { role: 'assistant', content: finalText } }], usage: { prompt_tokens: 100, completion_tokens: 50 } }) };
+    }
     const step = steps[Math.min(i, steps.length - 1)];
     i++;
     const msg = step.length
@@ -268,6 +292,19 @@ async function main() {
     const missing = mustFail.filter((id) => sb.checks.find((c) => c.id === id)?.ok);
     if (missing.length) {
       console.error('  ✗ ces checks devraient échouer :', missing.join(', '));
+      process.exit(1);
+    }
+    console.log('— selftest : boucleur (analyze_view ×N, jamais de synthèse) —');
+    const loopSteps = [perfectToolCalls()[3], perfectToolCalls()[3]]; // jamais vide
+    const loop = await runAgent(mockFetch(loopSteps, PERFECT_FINAL));
+    const sl = score(loop.final, loop.calls);
+    console.log(`  score ${sl.score}/${sl.total} (final forcé : ${loop.final ? 'oui' : 'NON'})`);
+    if (!loop.final || !sl.checks.find((c) => c.id === 'ligne_axes')?.ok) {
+      console.error('  ✗ le tour final forcé doit produire la synthèse');
+      process.exit(1);
+    }
+    if (sl.checks.find((c) => c.id === 'protocole_guidance')?.ok) {
+      console.error('  ✗ guidance non appelé devrait rester en échec');
       process.exit(1);
     }
     console.log('✓ selftest OK — le banc détecte les bons et les mauvais runs.');

@@ -9,7 +9,10 @@ v43** (plan M-260061-4), rejoués en « canned ».
 
 1. Ollama installé et lancé (icône barre des tâches) ;
 2. le modèle tiré : `ollama pull qwen2.5:3b` ;
-3. le dépôt Millwright buildé : `cd Millwright && npm run build:main`.
+3. le dépôt Millwright buildé : `cd Millwright && npm run build:main` ;
+4. **contexte Ollama assez grand** : le défaut (4096) tronque le gros prompt
+   d'Alice → `setx OLLAMA_CONTEXT_LENGTH 8192` puis **quitter Ollama (icône →
+   Quit) et le relancer** (étape3).
 
 ## Lancer
 
@@ -40,6 +43,9 @@ Sortie : scorecard console (✓/✗ par check) + `eval/results/<modèle>-<date>.
   terrain. La phase vision = étape 7 (modèle dédié).
 - Les fixtures sont tronquées (guide §4+) — larges pour le scoring.
 - `temperature: 0` pour la reproductibilité.
+- **Tour final forcé** : si le budget de10 tours est épuisé, le banc envoie un
+  dernier tour SANS outils (fidèle à Alice qui force une synthèse) — un modèle
+  qui boucle sans conclure voit donc quand même sa synthèse notée.
 
 ## Interpréter
 
