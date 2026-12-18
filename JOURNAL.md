@@ -21,6 +21,19 @@
 
 ## Journal
 
+### 2026-12-15 — Diagnostics API enrichis sans exposer les données du plan
+
+- Dernier essai Windows : nettoyage confirmé (`new_references_closed_read_only: 1`,
+  `new_references_left_open: 0`), mais statut toujours `SNAPSHOT_PARTIAL` ; catégories
+  reçues : `dimension_status`, `drawing_property_status`, `api_errors=8`.
+- L'ancien diagnostic ne précisait pas quels appels API étaient concernés. La console
+  affichera maintenant des histogrammes de statuts et le regroupement des méthodes
+  API/types d'erreur, sans scopes, noms de propriétés, chemins, valeurs métier ni JSON.
+- Syntaxe validée et 14 tests simulés réussis, dont un test confirmant que les
+  diagnostics n'exposent ni scope ni contenu d'erreur. Le README avertit de ne
+  communiquer que cette ligne et les compteurs ; prochain pas : un `git pull` et
+  un seul nouvel essai Windows.
+
 ### 2026-12-15 — Nettoyage confirmé, diagnostic du statut partiel à préciser
 
 - Le nouvel essai Windows a confirmé `new_references_closed_read_only: 1` et

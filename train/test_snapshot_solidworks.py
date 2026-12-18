@@ -358,11 +358,11 @@ class SnapshotSemanticsTests(unittest.TestCase):
             "drawing": {
                 "view_chain_status": "api_returned_values",
                 "views": [{
-                    "dimensions_status": "api_returned_values",
+                    "dimensions_status": "api_error",
                     "notes_status": "api_returned_values",
                     "annotations_status": "api_returned_values",
                 }],
-                "property_scopes": [{"status": "api_returned_empty"}],
+                "property_scopes": [{"status": "property_manager_unavailable"}],
                 "source_file_unchanged_during_snapshot": True,
             },
             "direct_model_references": [{
@@ -377,15 +377,22 @@ class SnapshotSemanticsTests(unittest.TestCase):
                 "new_references_closed_read_only": 1,
                 "new_references_left_open": 0,
             },
-            "extraction_errors": [{"section": "private-name", "member": "private-value"}],
+            "extraction_errors": [{
+                "section": "private-name", "api_member": "GetNames",
+                "exception_type": "RuntimeError", "detail": "private-value",
+            }],
             "truncations": [],
         }
         partial, _ = snapshot.summarize(report)
         reasons = snapshot.partial_reasons(report)
+        diagnostics = snapshot.safe_partial_diagnostics(report)
         self.assertTrue(partial)
-        self.assertEqual(reasons, ["api_errors=1"])
-        self.assertNotIn("private-name", str(reasons))
-        self.assertNotIn("private-value", str(reasons))
+        self.assertEqual(reasons, ["dimension_status", "drawing_property_status", "api_errors=1"])
+        self.assertIn("dimension_states=api_error:1", diagnostics)
+        self.assertIn("drawing_property_states=property_manager_unavailable:1", diagnostics)
+        self.assertIn("api_error_kinds=GetNames/RuntimeError:1", diagnostics)
+        self.assertNotIn("private-name", diagnostics)
+        self.assertNotIn("private-value", diagnostics)
 
 
 if __name__ == "__main__":

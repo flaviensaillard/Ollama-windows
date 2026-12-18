@@ -11,7 +11,9 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
+from collections import Counter
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1142,6 +1144,58 @@ def partial_reasons(report: dict) -> list[str]:
     return reasons
 
 
+def safe_partial_diagnostics(report: dict) -> str:
+    """Add status histograms and API method/error types, omitting all data and scopes."""
+    reasons = partial_reasons(report)
+    drawing = report.get("drawing", {})
+    views = drawing.get("views", [])
+    drawing_properties = drawing.get("property_scopes", [])
+    models = report.get("direct_model_references", [])
+    inspected_models = [model for model in models
+                        if model.get("inspection_status") == "inspected_read_only"]
+    allowed_property_statuses = ("api_returned_values", "api_returned_empty")
+    invalid_view_statuses = {"api_error", "api_returned_none", "unexpected_result_type",
+                             "partial_api_error", "truncated"}
+
+    def status_histogram(records: list[dict], key: str) -> str:
+        counts = Counter()
+        for record in records:
+            status = record.get(key)
+            token = status if isinstance(status, str) and re.fullmatch(r"[a-z_]+", status) else "other"
+            counts[token] += 1
+        return ",".join(f"{name}:{count}" for name, count in sorted(counts.items()))
+
+    if any(view.get("dimensions_status") in invalid_view_statuses for view in views):
+        reasons.append("dimension_states=" + status_histogram(views, "dimensions_status"))
+    if any(scope.get("status") not in allowed_property_statuses for scope in drawing_properties):
+        reasons.append("drawing_property_states=" + status_histogram(drawing_properties, "status"))
+    model_properties = [scope for model in inspected_models
+                       for scope in model.get("property_scopes", [])]
+    if any(scope.get("status") not in allowed_property_statuses for scope in model_properties):
+        reasons.append("model_property_states=" + status_histogram(model_properties, "status"))
+
+    errors = report.get("extraction_errors", [])
+    if errors:
+        error_kinds = Counter()
+        safe_token = re.compile(r"[A-Za-z0-9_:/]+")
+        for error in errors:
+            member = error.get("api_member")
+            exception_type = error.get("exception_type")
+            if (isinstance(member, str) and safe_token.fullmatch(member)
+                    and isinstance(exception_type, str) and safe_token.fullmatch(exception_type)):
+                error_kinds[(member, exception_type)] += 1
+            else:
+                error_kinds[("redacted", "redacted")] += 1
+        visible_kinds = sorted(error_kinds.items())[:12]
+        summary = [f"{member}/{exception}:{count}"
+                   for (member, exception), count in visible_kinds]
+        remaining = len(error_kinds) - len(visible_kinds)
+        if remaining > 0:
+            summary.append(f"other_api_error_kinds={remaining}")
+        reasons.append("api_error_kinds=" + ",".join(summary))
+    return "; ".join(reasons) if reasons else "none"
+
+
 def summarize(report: dict) -> tuple[bool, dict]:
     views = report["drawing"].get("views", [])
     dimensions = sum(len(view.get("dimensions", [])) for view in views)
@@ -1218,7 +1272,7 @@ def main() -> int:
     if counts["new_references_left_open"]:
         print("A model reference remains open or its close state could not be verified. Do not save it.")
     if partial:
-        print("Partial categories (safe diagnostics): " + ", ".join(partial_reasons(report)))
+        print("Partial categories (safe diagnostics): " + safe_partial_diagnostics(report))
         print("Share only this line and the aggregate counters; never share the JSON.")
     return 0
 
