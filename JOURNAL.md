@@ -21,19 +21,18 @@
 
 ## Journal
 
-### 2026-12-15 — Fallback annotations : ne pas deviner les types inconnus
+### 2026-12-15 — Hypothèse sur les annotations inconnues non confirmée
 
-- Analyse du diagnostic précédent : le fallback traitait le type d'annotation `-1`
-  à la fois comme cote et comme note. Il pouvait déclencher, pour chaque vue, les
-  appels COM `GetDimension2/GetDimension` et `GetText` sur un objet d'un autre type.
-- Le collecteur ne classe désormais que les enums connus (`1` dimension, `2` note) ;
-  le texte d'un type inconnu reste conservé comme annotation générique, sans
-  interprétation. Le correctif vise à supprimer ces appels erronés, sans promettre
-  de résultat avant validation SolidWorks.
-- Syntaxe validée, `git diff --check` propre, 16 tests simulés réussis. Une seule
-  nouvelle exécution locale permettra de confirmer si les 6 erreurs liées aux vues
-  disparaissent ; les limites `Get3`, `GetText` feature et propriété feuille peuvent
-  encore maintenir `SNAPSHOT_PARTIAL`.
+- L'essai Windows après `89f7059` a rendu exactement les mêmes catégories et comptes
+  d'erreurs : le changement sur le type d'annotation `-1` n'a pas résolu les erreurs
+  `GetDimension2/GetDimension` ni `GetText` des vues.
+- L'hypothèse n'étant pas confirmée, retour du fallback précédent afin de ne pas
+  risquer de perdre des cotes/note potentiellement présentes dans les annotations
+  de type inconnu. Ne pas faire répéter le même essai ni présenter ce correctif comme
+  une résolution.
+- Le résultat de l'utilisateur reste une extraction locale utile mais partielle :
+  lecture seule confirmée, 1 référence fermée, 0 laissée ouverte ; aucune JSON ni
+  valeur métier demandée ou communiquée.
 
 ### 2026-12-15 — Diagnostic détaillé confirmé sans données sensibles
 

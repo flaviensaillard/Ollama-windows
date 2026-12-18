@@ -408,17 +408,14 @@ class SnapshotReader:
             if ok_specific and specific is not None:
                 ok_text, text = self.call(specific, "GetText", section=section)
                 specific_text = as_string(text) if ok_text else None
-                # Only classify known SolidWorks annotation enums. Treating an
-                # unknown type (-1) as both a dimension and a note caused false
-                # API failures and fabricated classifications in the fallback.
-                if annotation_type == 1:
+                if annotation_type in (1, -1):
                     dimension = self.dimension_record(specific, view_id, "annotation_traversal",
                                                       section, configuration)
                     if dimension is not None:
                         if dimension.get("position_system_units") is None:
                             dimension["position_system_units"] = position
                         self.add_dimension_unique(dimension_records, dimension)
-                if annotation_type == 2:
+                if annotation_type in (2, -1):
                     note = self.note_record(specific, view_id, "annotation_traversal",
                                             annotation_type, position, section)
                     if note is not None:
