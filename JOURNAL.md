@@ -17,6 +17,19 @@
 
 ## Journal
 
+### 2026-12-15 — Inventaire local : 272 fichiers CAO et exports
+
+- Résultat communiqué par l'utilisateur : 73 PDF, 63 DXF, 63 `.SLDDRW`,
+  54 `.SLDPRT`, 15 `.SLDASM`, 2 STEP, 1 XLS, 1 XLSX ; total **272 fichiers**,
+  environ **0,29 Gio**. Inventaire d'extensions seulement : pas d'association
+  entre fichiers ni de vérification de contenu ; aucun nom/chemin conservé.
+- Avant de former le corpus, il faut relier les dessins à leurs modèles et
+  exports PDF/DXF. Ne pas supposer qu'une égalité d'extension signifie des cas
+  différents ni que les noms de fichiers suffisent comme vérité terrain.
+- Suite : choisir un pilote de quelques dessins représentatifs et extraire
+  localement les références/documents liés via SolidWorks 2023 SP5 ; garder
+  les sources sur la machine.
+
 ### 2026-12-15 — Notebook Colab créé ; inventaire local en lecture seule
 
 - L'utilisateur confirme avoir créé `Alice-SolidWorks-preparation.ipynb`.

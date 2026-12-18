@@ -44,6 +44,15 @@ script `build_dataset.mjs` est conservé uniquement comme banc synthétique de
 format/protocole. Sa sortie s'appelle désormais `synthetic-smoke.jsonl` pour
 éviter de la confondre avec le futur corpus.
 
+## Inventaire local reçu
+
+L'inventaire par extension communiqué par l'utilisateur contient **272 fichiers**
+au total : 73 PDF, 63 DXF, 63 `.SLDDRW`, 54 `.SLDPRT`, 15 `.SLDASM`, 2 STEP,
+1 XLS et 1 XLSX. La taille cumulée rapportée est d'environ 0,29 Gio. Ce sont
+des décomptes de fichiers, **pas encore 272 cas indépendants** : doublons,
+liens dessin-modèle et appartenances à un même projet restent à identifier.
+Les noms et chemins ne sont pas enregistrés ici.
+
 ## Pourquoi les centaines de fichiers sont utiles
 
 Il faut séparer trois choses :
