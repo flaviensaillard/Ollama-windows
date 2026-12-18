@@ -21,6 +21,32 @@
 
 ## Journal
 
+### 2026-12-15 — Repli COM typé et rapprochement des propriétés de feuille
+
+- L'essai Windows sur `174a85e` est resté `SNAPSHOT_PARTIAL` : les 36 erreurs
+  agrégées étaient 18 `GetDimension2` + 18 `GetDimension`, toutes
+  `AttributeError/no_hresult`, et la source `ISheet.CustomPropertyView` était
+  `custom_property_view_unmatched`. Le proxy COM n'exposait donc pas les membres
+  de dimension comme prévu ; aucune preuve n'indiquait un HRESULT SOLIDWORKS.
+- `be08b2c` ajoute un repli ciblé : après un `AttributeError`, les appels aux
+  membres `IDisplayDimension` sont réessayés sur `win32com.client.CastTo` et le
+  proxy typé réutilisé pour les lectures suivantes. Les échecs réels restent
+  comptés ; les réussites sont résumées sans détails métier dans
+  `com_binding_fallbacks`.
+- Le rapprochement feuille consulte maintenant `ISheet.GetViews`, compare
+  `CustomPropertyView` à tous les alias de nom de chaque vue, puis résout le
+  modèle/la configuration à partir de la vue correspondante. Si les noms d'API
+  diffèrent, un appariement modèle+configuration n'est accepté que s'il est
+  unique. Vue, modèle ou configuration absent, non apparié ou ambigu reste
+  explicitement non résolu ; aucun scope n'est deviné.
+- `train/README.md` décrit le nouveau diagnostic et rappelle qu'on ne partage
+  que statut, compteurs et ligne sûre — jamais le JSON. **27 tests simulés OK**,
+  `py_compile` et `git diff --check` OK. Aucun SolidWorks/COM Windows n'est
+  disponible ici : ces tests vérifient les branches logiques, pas le binding
+  réel de `CastTo` sur le poste. Ne pas déclarer la résolution confirmée avant
+  un essai Windows ; demander uniquement le statut, les compteurs et, si
+  présent, le diagnostic agrégé.
+
 ### 2026-12-15 — Diagnostic et corrections vérifiables des appels COM du snapshot
 
 - Contrats vérifiés dans le miroir public de SOLIDWORKS API Help : [`GetText`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDisplayDimension~GetText.md), [`GetDimension2`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDisplayDimension~GetDimension2.md), [`CustomPropertyManager`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDocExtension~CustomPropertyManager.md), [`Get3`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ICustomPropertyManager~Get3.md) et [`ISheet.CustomPropertyView`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.md).
