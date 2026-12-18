@@ -31,11 +31,11 @@
   collection de vues et leurs noms sont lisibles, mais qu'aucun nom retourné ne
   correspond à `ISheet.CustomPropertyView`. Il n'existe pas de rapprochement
   automatique suffisamment sûr ; aucun fallback vers une vue arbitraire.
-- Étape suivante : l'utilisateur vérifie localement, dans les propriétés de la
-  feuille SolidWorks, si `CustomPropertyView` référence bien une vue existante.
-  Ne pas partager le nom exact ni le JSON ; répondre seulement si le réglage
-  correspond à une vue, est vide ou ne correspond à aucune vue. Le snapshot ne
-  modifie aucun document.
+- Correction utilisateur : le champ « Vue de propriété personnalisée » n'existe
+  pas dans son interface. La demande de le chercher était une extrapolation
+  erronée du nom de la propriété API `CustomPropertyView` ; ne pas redemander
+  cette vérification UI. Le snapshot reste en lecture seule et ne demande ni
+  nom métier ni JSON.
 
 ### 2026-12-15 — Lookup feuille sans correspondance ; éviter le re-parcours COM redondant
 
