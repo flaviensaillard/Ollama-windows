@@ -728,6 +728,10 @@ def collect_view_chain(reader: SnapshotReader, drawing, sheet_name: str,
         views[-1]["dimensions"] = dims
         if dims_status != "api_returned_values" and ann_dims:
             dims_status = "annotation_fallback"
+        elif index == 0 and dims_status == "api_returned_none":
+            # GetFirstView returns the sheet-format view first; no dimension array
+            # is a valid empty result for that non-model view.
+            dims_status = "api_returned_empty"
         views[-1]["dimensions_status"] = dims_status
         views[-1]["dimension_sources"] = {
             "GetDisplayDimensions": display_dimensions_status,
@@ -1145,7 +1149,7 @@ def partial_reasons(report: dict) -> list[str]:
 
 
 def safe_partial_diagnostics(report: dict) -> str:
-    """Add status histograms and API method/error types, omitting all data and scopes."""
+    """Add safe status/API summaries without property values or exact scope labels."""
     reasons = partial_reasons(report)
     drawing = report.get("drawing", {})
     views = drawing.get("views", [])
@@ -1165,10 +1169,25 @@ def safe_partial_diagnostics(report: dict) -> str:
             counts[token] += 1
         return ",".join(f"{name}:{count}" for name, count in sorted(counts.items()))
 
-    if any(view.get("dimensions_status") in invalid_view_statuses for view in views):
-        reasons.append("dimension_states=" + status_histogram(views, "dimensions_status"))
-    if any(scope.get("status") not in allowed_property_statuses for scope in drawing_properties):
-        reasons.append("drawing_property_states=" + status_histogram(drawing_properties, "status"))
+    for role, role_views in (
+        ("sheet_format", [view for view in views if view.get("is_sheet_format_view")]),
+        ("drawing_view", [view for view in views if not view.get("is_sheet_format_view")]),
+    ):
+        if any(view.get("dimensions_status") in invalid_view_statuses for view in role_views):
+            reasons.append(f"dimension_states_{role}=" + status_histogram(role_views, "dimensions_status"))
+
+    def drawing_scope_role(scope: dict) -> str:
+        label = scope.get("scope")
+        if label == "drawing_document":
+            return "document"
+        if isinstance(label, str) and label.startswith("drawing_sheet:"):
+            return "sheet"
+        return "other"
+
+    for role in ("document", "sheet", "other"):
+        role_scopes = [scope for scope in drawing_properties if drawing_scope_role(scope) == role]
+        if any(scope.get("status") not in allowed_property_statuses for scope in role_scopes):
+            reasons.append(f"drawing_property_states_{role}=" + status_histogram(role_scopes, "status"))
     model_properties = [scope for model in inspected_models
                        for scope in model.get("property_scopes", [])]
     if any(scope.get("status") not in allowed_property_statuses for scope in model_properties):
@@ -1178,17 +1197,26 @@ def safe_partial_diagnostics(report: dict) -> str:
     if errors:
         error_kinds = Counter()
         safe_token = re.compile(r"[A-Za-z0-9_:/]+")
+        safe_sections = {"views", "sheets", "references", "features", "equations",
+                         "drawing", "models", "properties"}
         for error in errors:
             member = error.get("api_member")
             exception_type = error.get("exception_type")
+            section = error.get("section")
+            if isinstance(section, str) and section.startswith("view:"):
+                section_group = "view"
+            elif section in safe_sections:
+                section_group = section
+            else:
+                section_group = "other"
             if (isinstance(member, str) and safe_token.fullmatch(member)
                     and isinstance(exception_type, str) and safe_token.fullmatch(exception_type)):
-                error_kinds[(member, exception_type)] += 1
+                error_kinds[(section_group, member, exception_type)] += 1
             else:
-                error_kinds[("redacted", "redacted")] += 1
+                error_kinds[(section_group, "redacted", "redacted")] += 1
         visible_kinds = sorted(error_kinds.items())[:12]
-        summary = [f"{member}/{exception}:{count}"
-                   for (member, exception), count in visible_kinds]
+        summary = [f"{section}/{member}/{exception}:{count}"
+                   for (section, member, exception), count in visible_kinds]
         remaining = len(error_kinds) - len(visible_kinds)
         if remaining > 0:
             summary.append(f"other_api_error_kinds={remaining}")

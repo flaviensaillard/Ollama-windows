@@ -198,6 +198,16 @@ class FakeUnreadableOpenDocument:
         raise RuntimeError("COM path lookup failed")
 
 
+class FakeSheetFormatView(FakeView):
+    def GetDisplayDimensions(self):
+        return None
+
+
+class FakeSheetFormatDrawing:
+    def GetFirstView(self):
+        return FakeSheetFormatView()
+
+
 class FakeAnnotationOnlyView(FakeView):
     def GetDisplayDimensions(self):
         raise AttributeError("GetDisplayDimensions unavailable")
@@ -281,6 +291,16 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(views[0]["notes"][0]["text"], "M6 x 12 prof. 8")
         self.assertEqual(views[0]["notes"][0]["source_methods"], ["GetNotes"])
 
+    def test_sheet_format_view_with_no_dimension_array_is_an_empty_result(self):
+        views, _, status = snapshot.collect_view_chain(
+            snapshot.SnapshotReader(), FakeSheetFormatDrawing(), "Sheet1",
+            "C:/private/sample.slddrw",
+        )
+        self.assertEqual(status, "api_returned_values")
+        self.assertTrue(views[0]["is_sheet_format_view"])
+        self.assertEqual(views[0]["dimension_sources"]["GetDisplayDimensions"], "api_returned_none")
+        self.assertEqual(views[0]["dimensions_status"], "api_returned_empty")
+
     def test_annotation_traversal_is_a_fallback_for_dimensions_and_notes(self):
         views, _, status = snapshot.collect_view_chain(
             snapshot.SnapshotReader(), FakeAnnotationOnlyDrawing(), "Sheet1",
@@ -358,11 +378,15 @@ class SnapshotSemanticsTests(unittest.TestCase):
             "drawing": {
                 "view_chain_status": "api_returned_values",
                 "views": [{
+                    "is_sheet_format_view": False,
                     "dimensions_status": "api_error",
                     "notes_status": "api_returned_values",
                     "annotations_status": "api_returned_values",
                 }],
-                "property_scopes": [{"status": "property_manager_unavailable"}],
+                "property_scopes": [{
+                    "scope": "drawing_sheet:private-sheet-name",
+                    "status": "property_manager_unavailable",
+                }],
                 "source_file_unchanged_during_snapshot": True,
             },
             "direct_model_references": [{
@@ -388,10 +412,11 @@ class SnapshotSemanticsTests(unittest.TestCase):
         diagnostics = snapshot.safe_partial_diagnostics(report)
         self.assertTrue(partial)
         self.assertEqual(reasons, ["dimension_status", "drawing_property_status", "api_errors=1"])
-        self.assertIn("dimension_states=api_error:1", diagnostics)
-        self.assertIn("drawing_property_states=property_manager_unavailable:1", diagnostics)
-        self.assertIn("api_error_kinds=GetNames/RuntimeError:1", diagnostics)
+        self.assertIn("dimension_states_drawing_view=api_error:1", diagnostics)
+        self.assertIn("drawing_property_states_sheet=property_manager_unavailable:1", diagnostics)
+        self.assertIn("api_error_kinds=other/GetNames/RuntimeError:1", diagnostics)
         self.assertNotIn("private-name", diagnostics)
+        self.assertNotIn("private-sheet-name", diagnostics)
         self.assertNotIn("private-value", diagnostics)
 
 

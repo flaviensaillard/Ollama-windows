@@ -21,6 +21,20 @@
 
 ## Journal
 
+### 2026-12-15 — Première lecture des erreurs API, affiner le diagnostic de portée
+
+- Nouvel essai Windows : nettoyage toujours confirmé (`closed_read_only: 1`,
+  `left_open: 0`). Le rapport signale une vue avec `GetDisplayDimensions=None`,
+  un PropertyManager de dessin indisponible et huit erreurs : 1 `Get3`, 3 lectures
+  de dimension et 4 `GetText`.
+- Le premier `GetFirstView` est la vue de format de feuille ; un résultat `None` sans
+  cotes sur cette vue peut être un résultat vide normal. Le statut d'extraction le
+  traite désormais ainsi tout en gardant le résultat API brut dans le rapport.
+- La prochaine ligne de diagnostic indique la vue de format vs les vues de dessin,
+  le scope générique document/feuille et la section API générique, sans nom de feuille,
+  propriété, texte métier ni chemin. 15 tests simulés réussissent ; un dernier essai
+  Windows est nécessaire pour confirmer ces distinctions.
+
 ### 2026-12-15 — Diagnostics API enrichis sans exposer les données du plan
 
 - Dernier essai Windows : nettoyage confirmé (`new_references_closed_read_only: 1`,
