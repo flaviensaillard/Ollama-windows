@@ -17,6 +17,18 @@
 
 ## Journal
 
+### 2026-12-15 — Notebook Colab créé ; inventaire local en lecture seule
+
+- L'utilisateur confirme avoir créé `Alice-SolidWorks-preparation.ipynb`.
+  Cela ne signifie pas qu'un GPU a été activé ni qu'un fichier y a été envoyé.
+- Ajout de `train/inventory.ps1` : compte localement extensions et tailles
+  seulement ; n'ouvre pas le contenu, ne modifie rien et n'enregistre aucune
+  sortie. L'utilisateur n'a qu'à partager les nombres par extension, pas le
+  chemin ni des noms de fichiers.
+- Suite : premier inventaire sur le dossier parent pertinent, puis choix d'un
+  petit échantillon à ouvrir localement dans SolidWorks 2023 SP5 pour développer
+  et vérifier l'extraction en lecture seule. Ne rien importer dans Colab.
+
 ### 2026-12-15 — Spécifications PC + décision Colab pour le fine-tuning
 
 - L'utilisateur confirme **SolidWorks 2023 SP5** ; matériel : **Intel Core

@@ -69,11 +69,18 @@ entre dessin et modèle perd une partie de cette vérité terrain.
 
 ### A. Inventaire local, sans envoyer les fichiers
 
-1. Relever CPU, RAM, GPU/VRAM et espace disque disponibles.
-2. Relever la version de SolidWorks et confirmer que l'accès à l'API/COM est
-   disponible sur le PC qui ouvre les documents.
-3. Compter les extensions et choisir quelques dossiers représentatifs. Au
-   départ, **ne pas scanner tout le corpus pour en téléverser le contenu**.
+1. Relever CPU, RAM, GPU/VRAM et espace disque disponibles (fait : RTX A500,
+   4 Go VRAM ; Colab probable pour le fine-tuning).
+2. Relever la version de SolidWorks (fait : 2023 SP5) et confirmer que l'accès
+   à l'API/COM est disponible sur le PC qui ouvre les documents.
+3. Compter les extensions et choisir quelques dossiers représentatifs. Le
+   script `train/inventory.ps1` ne lit que les métadonnées de fichiers (nom,
+   extension, taille), n'affiche ni chemin ni nom et n'enregistre aucun rapport :
+   ```powershell
+   .\train\inventory.ps1 -Root "D:\Dossier-CAD"
+   ```
+   Ne partage que les nombres par extension, jamais le chemin. Au départ,
+   **ne pas scanner tout le corpus pour en téléverser le contenu**.
 
 ### B. Pilote en lecture seule sur un petit échantillon
 
