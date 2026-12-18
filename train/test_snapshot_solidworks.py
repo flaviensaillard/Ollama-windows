@@ -70,12 +70,27 @@ class FakePosition:
         return (0.01, 0.02, 0.0)
 
 
+class FakeTolerance:
+    def __init__(self):
+        self.flagged_members = []
+
+    def GetLowerTolValue(self):
+        return -0.0001
+
+    def GetUpperTolValue(self):
+        return 0.0002
+
+
 class FakeDimension:
     FullName = "D1@Sketch1"
     Type = 0
+    Tolerance = FakeTolerance()
 
     def GetSystemValue2(self, configuration):
         return 0.02
+
+    def GetToleranceType(self):
+        return 2
 
     def IsReference(self):
         return False
@@ -638,6 +653,48 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(display_dimension.text_calls, [1, 2, 3, 4])
         self.assertEqual(record["display_text_parts"]["prefix"], "Ø")
         self.assertEqual(record["display_text_part_states"]["suffix"], "api_returned_blank")
+        self.assertEqual(record["tolerance"]["status"], "api_returned_values")
+        self.assertEqual(record["tolerance"]["tolerance_type_api"], 2)
+        self.assertEqual(record["tolerance"]["lower_tolerance_api_value"], -0.0001)
+        self.assertEqual(record["tolerance"]["upper_tolerance_api_value"], 0.0002)
+
+    def test_dimension_tolerance_none_is_not_inferred_as_zero(self):
+        class NoToleranceDimension(FakeDimension):
+            Tolerance = None
+
+            def GetToleranceType(self):
+                return 0
+
+        class NoToleranceDisplay(FakeDisplayDimension):
+            def GetDimension2(self, index):
+                return NoToleranceDimension()
+
+        reader = snapshot.SnapshotReader()
+        record = reader.dimension_record(NoToleranceDisplay(), "view-1", "test", "view:view-1")
+        self.assertEqual(record["tolerance"]["tolerance_type_api"], 0)
+        self.assertEqual(record["tolerance"]["tolerance_object_api_state"], "api_returned_none")
+        self.assertIsNone(record["tolerance"]["lower_tolerance_api_value"])
+        self.assertIsNone(record["tolerance"]["upper_tolerance_api_value"])
+        self.assertEqual(record["tolerance"]["status"], "partial_api_returned_none")
+
+    def test_dimension_tolerance_partial_api_error_is_preserved(self):
+        class UpperOnlyTolerance:
+            def GetUpperTolValue(self):
+                return 0.0002
+
+        class PartialToleranceDimension(FakeDimension):
+            Tolerance = UpperOnlyTolerance()
+
+        class PartialToleranceDisplay(FakeDisplayDimension):
+            def GetDimension2(self, index):
+                return PartialToleranceDimension()
+
+        reader = snapshot.SnapshotReader()
+        record = reader.dimension_record(PartialToleranceDisplay(), "view-1", "test", "view:view-1")
+        self.assertEqual(record["tolerance"]["upper_tolerance_api_state"], "api_returned_value")
+        self.assertEqual(record["tolerance"]["lower_tolerance_api_state"], "api_error")
+        self.assertEqual(record["tolerance"]["status"], "partial_api_error")
+        self.assertIn("GetLowerTolValue", [error["api_member"] for error in reader.errors])
 
     def test_dimension_dispatch_attribute_error_retries_typed_interface(self):
         snapshot.win32_client = FakeWin32Client
@@ -847,6 +904,20 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(app.close_calls, [])
         self.assertEqual(cleanup["new_references_closed_read_only"], 0)
         self.assertEqual(cleanup["new_references_left_open"], 1)
+
+    def test_missing_dimension_tolerance_data_marks_snapshot_partial(self):
+        report = {
+            "drawing": {
+                "views": [{
+                    "is_sheet_format_view": False,
+                    "dimensions": [{"tolerance": {"status": "partial_api_error"}}],
+                }],
+            },
+        }
+        reasons = snapshot.partial_reasons(report)
+        diagnostics = snapshot.safe_partial_diagnostics(report)
+        self.assertIn("dimension_tolerance_status", reasons)
+        self.assertIn("dimension_tolerance_states_drawing_view=partial_api_error:1", diagnostics)
 
     def test_partial_diagnostics_expose_only_aggregate_reason_codes(self):
         report = {

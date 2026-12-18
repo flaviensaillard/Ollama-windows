@@ -35,7 +35,7 @@ DIMENSION_TEXT_PARTS = (
 )
 SAFE_ERROR_CONTEXTS = frozenset({
     "GetDisplayDimensions", "annotation_type_1", "annotation_type_unknown",
-    "feature_display_dimension", "sheet_property_source",
+    "feature_display_dimension", "sheet_property_source", "dimension_tolerance",
 })
 DEFAULT_CUSTOM_PROPERTY_VIEW_LABELS = frozenset({"default", "par defaut"})
 
@@ -476,6 +476,107 @@ class SnapshotReader:
             status = "api_returned_empty"
         return values, states, status, display_dimension
 
+    def dimension_tolerance_record(self, dimension, section: str) -> dict:
+        """Read tolerance metadata/values without changing the dimension.
+
+        SolidWorks exposes tolerance type through IDimension and tolerance
+        values through its Tolerance object. Preserve raw system-unit values;
+        do not map enum numbers to names or infer absent limits as zero.
+        """
+        context = "dimension_tolerance"
+        result: dict[str, Any] = {
+            "status": "not_attempted",
+            "tolerance_type_api": None,
+            "tolerance_type_api_state": "not_attempted",
+            "tolerance_object_api_state": "not_attempted",
+            "lower_tolerance_api_value": None,
+            "lower_tolerance_api_state": "not_attempted",
+            "upper_tolerance_api_value": None,
+            "upper_tolerance_api_state": "not_attempted",
+            "value_unit_note": (
+                "Raw API values use the same system-unit basis as system_value "
+                "(metres for length, radians for angle); interpretation depends on tolerance type."
+            ),
+            "source_methods": [],
+        }
+
+        self.flag_member(dimension, "GetToleranceType")
+        ok_type, raw_type, dimension = self.call_interface_member(
+            dimension, "IDimension", "GetToleranceType",
+            section=section, error_context=context,
+        )
+        if not ok_type:
+            result["tolerance_type_api_state"] = "api_error"
+        elif raw_type is None:
+            result["tolerance_type_api_state"] = "api_returned_none"
+        elif isinstance(raw_type, bool):
+            result["tolerance_type_api_state"] = "api_returned_non_numeric"
+        elif isinstance(raw_type, (int, float)) and math.isfinite(float(raw_type)):
+            numeric_type = float(raw_type)
+            result["tolerance_type_api"] = (
+                int(numeric_type) if numeric_type.is_integer() else numeric_type
+            )
+            result["tolerance_type_api_state"] = "api_returned_value"
+            result["source_methods"].append("IDimension.GetToleranceType")
+        elif isinstance(raw_type, str):
+            result["tolerance_type_api"] = raw_type
+            result["tolerance_type_api_state"] = "api_returned_value"
+            result["source_methods"].append("IDimension.GetToleranceType")
+        else:
+            result["tolerance_type_api_state"] = "api_returned_non_numeric"
+
+        ok_tolerance, tolerance, dimension = self.call_interface_member(
+            dimension, "IDimension", "Tolerance",
+            section=section, error_context=context,
+        )
+        if not ok_tolerance:
+            result["tolerance_object_api_state"] = "api_error"
+        elif tolerance is None:
+            result["tolerance_object_api_state"] = "api_returned_none"
+        else:
+            result["tolerance_object_api_state"] = "api_returned_value"
+            result["source_methods"].append("IDimension.Tolerance")
+            for label, member in (
+                ("lower_tolerance_api_value", "GetLowerTolValue"),
+                ("upper_tolerance_api_value", "GetUpperTolValue"),
+            ):
+                self.flag_member(tolerance, member)
+                ok_value, raw_value, tolerance = self.call_interface_member(
+                    tolerance, "ITolerance", member,
+                    section=section, error_context=context,
+                )
+                state_key = label.replace("_api_value", "_api_state")
+                if not ok_value:
+                    result[state_key] = "api_error"
+                elif raw_value is None:
+                    result[state_key] = "api_returned_none"
+                elif isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+                    result[state_key] = "api_returned_non_numeric"
+                elif not math.isfinite(float(raw_value)):
+                    result[state_key] = "api_returned_non_numeric"
+                else:
+                    result[label] = float(raw_value)
+                    result[state_key] = "api_returned_value"
+                    result["source_methods"].append(f"ITolerance.{member}")
+
+        states = (
+            result["tolerance_type_api_state"],
+            result["tolerance_object_api_state"],
+            result["lower_tolerance_api_state"],
+            result["upper_tolerance_api_state"],
+        )
+        if all(state == "api_returned_value" for state in states):
+            result["status"] = "api_returned_values"
+        elif "api_error" in states:
+            result["status"] = "partial_api_error"
+        elif "api_returned_none" in states:
+            result["status"] = "partial_api_returned_none"
+        elif "api_returned_non_numeric" in states:
+            result["status"] = "partial_api_returned_non_numeric"
+        else:
+            result["status"] = "not_available"
+        return result
+
     def dimension_record(self, display_dimension, view_id: str, source: str,
                          section: str, configuration: str | None = None,
                          error_context: str | None = None) -> dict | None:
@@ -526,6 +627,7 @@ class SnapshotReader:
         if ok_ann and candidate is not None:
             annotation = candidate
         position = self.position(annotation, section) if annotation is not None else None
+        tolerance = self.dimension_tolerance_record(dimension, section)
 
         return {
             "view_id": view_id,
@@ -534,6 +636,7 @@ class SnapshotReader:
             "dimension_name_api": name_api,
             "dimension_type_api": type_value,
             "system_value": numeric_value,
+            "tolerance": tolerance,
             "system_value_api_state": api_value_state(ok_value, system_value),
             "system_unit_note": "SolidWorks system units (length values are metres; angles are radians)",
             "is_reference": reference_value,
@@ -1313,7 +1416,7 @@ def inspect_drawing(drawing_path: str) -> dict:
         else:
             raise RuntimeError("SolidWorks returned an unexpected sheet-list type")
         if len(sheet_names) != 1:
-            raise RuntimeError("Snapshot v1 accepts exactly one sheet; no snapshot was inspected")
+            raise RuntimeError("Snapshot v2 accepts exactly one sheet; no snapshot was inspected")
         sheet_name = sheet_names[0]
 
         # Snapshot only the views directly in this drawing; never search the folder
@@ -1446,7 +1549,7 @@ def inspect_drawing(drawing_path: str) -> dict:
             reader.truncations.append("extraction_error_detail_limit")
         drawing_material_api = []
         report = {
-            "schema": "alice-solidworks-local-snapshot-v1",
+            "schema": "alice-solidworks-local-snapshot-v2",
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "status": "unreviewed_local_snapshot",
             "drawing": {
@@ -1473,8 +1576,9 @@ def inspect_drawing(drawing_path: str) -> dict:
                 "must_be_checked_on_the_actual_view_capture": [
                     "axes and centre lines, view by view",
                     "diameter and length symbols/text",
+                    "dimension-specific tolerance text and general-tolerance reference",
                     "thread and depth callouts",
-                    "cartouche material as actually shown",
+                    "cartouche material, roughness, treatment and finish as actually shown",
                     "hatching and section-view interpretation",
                 ],
                 "no_visual_finding_or_missing-dimension_verdict_was_generated": True,
@@ -1488,6 +1592,7 @@ def inspect_drawing(drawing_path: str) -> dict:
                 "Blank treatment/finish properties are reported as source values only, not as findings.",
                 "Sheet-linked custom information is resolved through ISheet.CustomPropertyView and the referenced model scope; an unset or unresolved source view is not guessed.",
                 "IDisplayDimension.GetText returns supported text fragments, not the complete rendered dimension string, and does not support hole callouts.",
+                "Dimension tolerance type and raw lower/upper API values are recorded when the COM members are available; enum meanings, displayed text, standard applicability, and manufacturing acceptability require separate validation.",
             ],
         }
     finally:
@@ -1550,6 +1655,13 @@ def partial_reasons(report: dict) -> list[str]:
         reasons.append("view_chain_status")
     if any(view.get("dimensions_status") in invalid_view_statuses for view in views):
         reasons.append("dimension_status")
+    drawing_dimensions = [dimension for view in views
+                         for dimension in view.get("dimensions", [])]
+    if drawing_dimensions and any(
+            not isinstance(dimension.get("tolerance"), dict)
+            or dimension["tolerance"].get("status") != "api_returned_values"
+            for dimension in drawing_dimensions):
+        reasons.append("dimension_tolerance_status")
     if any(view.get("notes_status") in invalid_view_statuses for view in views):
         reasons.append("note_status")
     if any(view.get("annotations_status") in invalid_view_statuses for view in views):
@@ -1619,6 +1731,17 @@ def safe_partial_diagnostics(report: dict) -> str:
     ):
         if any(view.get("dimensions_status") in invalid_view_statuses for view in role_views):
             reasons.append(f"dimension_states_{role}=" + status_histogram(role_views, "dimensions_status"))
+        role_dimensions = [dimension for view in role_views
+                           for dimension in view.get("dimensions", [])]
+        tolerance_states = [{
+            "tolerance_status": (dimension.get("tolerance", {}).get("status")
+                                 if isinstance(dimension.get("tolerance"), dict) else "missing")
+        } for dimension in role_dimensions]
+        if any(item["tolerance_status"] != "api_returned_values" for item in tolerance_states):
+            reasons.append(
+                f"dimension_tolerance_states_{role}="
+                + status_histogram(tolerance_states, "tolerance_status")
+            )
 
     def drawing_scope_role(scope: dict) -> str:
         label = scope.get("scope")
@@ -1707,7 +1830,7 @@ def safe_partial_diagnostics(report: dict) -> str:
     fallbacks = report.get("interface_binding_fallbacks", [])
     if fallbacks:
         fallback_counts = Counter()
-        safe_interfaces = {"IDisplayDimension", "IDimension", "ISheet", "IView"}
+        safe_interfaces = {"IDisplayDimension", "IDimension", "ISheet", "IView", "ITolerance"}
         for fallback in fallbacks:
             if not isinstance(fallback, dict):
                 continue
