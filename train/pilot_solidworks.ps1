@@ -25,6 +25,24 @@ function Get-PathId([string]$PathValue) {
     }
 }
 
+function Find-OpenDocumentByPath($Application, [string]$TargetPath) {
+    # GetDocuments is more reliable through PowerShell's COM late binding than
+    # GetOpenDocumentByName on some SolidWorks/Windows combinations.
+    $target = [System.IO.Path]::GetFullPath($TargetPath)
+    $documents = @($Application.GetDocuments())
+    foreach ($openDocument in $documents) {
+        if ($null -eq $openDocument) { continue }
+        $openPath = ""
+        try { $openPath = [string]$openDocument.GetPathName() } catch { continue }
+        if ([string]::IsNullOrWhiteSpace($openPath)) { continue }
+        try { $openPath = [System.IO.Path]::GetFullPath($openPath) } catch { continue }
+        if ([string]::Equals($openPath, $target, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $openDocument
+        }
+    }
+    return $null
+}
+
 if ([string]::IsNullOrWhiteSpace($DrawingPath)) {
     $DrawingPath = Read-Host "Enter the full path or basename of ONE .slddrw file"
 }
@@ -57,9 +75,10 @@ try {
 
 # Refuse an already-open target: it could contain unsaved user edits.
 try {
-    $existing = $swApp.GetOpenDocumentByName($DrawingPath)
+    $existing = Find-OpenDocumentByPath $swApp $DrawingPath
 } catch {
-    Write-Error "Could not safely check whether the drawing is already open. Nothing was opened."
+    $comDetail = $_.Exception.Message
+    Write-Error ("Could not enumerate SolidWorks documents safely ({0}). Nothing was opened." -f $comDetail)
     exit 4
 }
 if ($null -ne $existing) {
@@ -87,7 +106,7 @@ try {
     $openAttempted = $true
     $doc = $swApp.OpenDoc6($DrawingPath, 3, 3, "", [ref]$errors, [ref]$warnings)
     if ($null -eq $doc) {
-        try { $doc = $swApp.GetOpenDocumentByName($DrawingPath) } catch {}
+        try { $doc = Find-OpenDocumentByPath $swApp $DrawingPath } catch {}
     }
     if ($null -eq $doc) {
         throw "SolidWorks did not return a drawing document."
@@ -181,7 +200,7 @@ try {
     # target open beforehand and SolidWorks confirms read-only mode.
     if ($openAttempted -and -not $openedByScript) {
         try {
-            $candidate = $swApp.GetOpenDocumentByName($DrawingPath)
+            $candidate = Find-OpenDocumentByPath $swApp $DrawingPath
             if ($null -ne $candidate -and [bool]$candidate.IsOpenedReadOnly()) {
                 $doc = $candidate
                 $openedByScript = $true

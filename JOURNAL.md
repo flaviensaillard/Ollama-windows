@@ -17,6 +17,19 @@
 
 ## Journal
 
+### 2026-12-15 — Correctif sonde : énumération COM PowerShell
+
+- Deuxième essai utilisateur : le chemin a été résolu mais le contrôle
+  `GetOpenDocumentByName` a échoué avant toute ouverture ; aucun document n'a
+  été lu ou modifié. Le message était volontairement générique et ne révélait
+  pas l'erreur COM.
+- Remplacement du contrôle par l'énumération `GetDocuments()` et comparaison
+  des chemins normalisés ; en cas d'échec, le script expose maintenant le texte
+  COM utile au diagnostic (sans intention d'ouvrir le dessin).
+- Patch non testable dans ce bac (pas de SolidWorks/PowerShell Windows). Le
+  prochain essai doit refaire un `git pull`; si `GetDocuments()` échoue aussi,
+  transmettre le message d'erreur en masquant tout chemin privé.
+
 ### 2026-12-15 — Correctif sonde : extension cachée dans l'Explorateur
 
 - Premier essai utilisateur stoppé avant toute ouverture : le chemin saisi était
