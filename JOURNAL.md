@@ -17,6 +17,19 @@
 
 ## Journal
 
+### 2026-12-15 — Première sonde pywin32 réussie sur SolidWorks 2023 SP5
+
+- Résultat utilisateur `PILOT_OK` : `Opened read-only: True`; 1 feuille;
+  4 entrées de chaîne de vues; 3 références de modèle sur les vues; 0 référence
+  autochargée fermée / 0 laissée ouverte. Aucune erreur. Le JSON local n'a pas
+  été partagé.
+- `model references=3` compte les vues qui renvoient un modèle ; ce n'est pas
+  le nombre de modèles uniques. Cas visiblement sain et reprise/restauration
+  sans document parasite.
+- Étape de compatibilité pywin32/STA validée sur le poste utilisateur. Suite :
+  extraction locale des cotes, annotations et propriétés (le futur snapshot
+  contiendra des données métier — le garder local et ne pas l'envoyer à Colab).
+
 ### 2026-12-15 — Sonde bloquée avant COM : runtime pywin32 non détecté
 
 - Cinquième essai utilisateur : PowerShell ne trouve aucun interpréteur Python

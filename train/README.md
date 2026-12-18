@@ -57,7 +57,11 @@ manuellement un premier cas : depuis une vue d'un `.SLDDRW`, « Ouvrir la pièce
 a ouvert le `.SLDPRT` homonyme attendu ; la pièce était affichée en lecture
 seule. Il indique que la même organisation vaut pour les autres paires. Cela
 valide le principe du pilote, mais l'extraction automatisée devra encore vérifier
-les références réellement enregistrées dans chaque dessin.
+les références réellement enregistrées dans chaque dessin. La sonde exécutée sur
+le cas d'essai a réussi : ouverture confirmée en lecture seule, 1 feuille,
+4 entrées de chaîne de vues, 3 références de modèle vues, 0 référence autochargée
+laissée ouverte. Ces 3 références comptent des vues ; elles ne signifient pas
+nécessairement 3 modèles distincts. Le JSON reste local et n'a pas été partagé.
 
 ## Pourquoi les centaines de fichiers sont utiles
 
