@@ -43,6 +43,47 @@ $candidates = New-Object System.Collections.ArrayList
 $vendorPython = Join-Path $repoRoot "Millwright\vendor\python\python.exe"
 if (Test-Path -LiteralPath $vendorPython -PathType Leaf) { [void]$candidates.Add($vendorPython) }
 
+# Standard per-user/per-machine Electron install locations (useful even when Alice is closed).
+$programRoots = @()
+if ($env:LOCALAPPDATA) { $programRoots += (Join-Path $env:LOCALAPPDATA "Programs") }
+if ($env:ProgramFiles) { $programRoots += $env:ProgramFiles }
+$programFilesX86 = [System.Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+if (-not [string]::IsNullOrWhiteSpace($programFilesX86)) { $programRoots += $programFilesX86 }
+foreach ($programRoot in $programRoots) {
+    foreach ($appFolder in @("Alice Solidworks assistante", "assistant-solidworks-flavien", "Millwright")) {
+        $installedPython = Join-Path $programRoot ($appFolder + "\resources\python\python.exe")
+        if (Test-Path -LiteralPath $installedPython -PathType Leaf) { [void]$candidates.Add($installedPython) }
+    }
+}
+
+# Also inspect uninstall registration: custom install locations may differ from defaults.
+$uninstallKeys = @(
+    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+)
+foreach ($key in $uninstallKeys) {
+    try {
+        foreach ($entry in (Get-ItemProperty -Path $key -ErrorAction SilentlyContinue)) {
+            if ($entry.DisplayName -notmatch "Alice|Solidworks assistante|assistant-solidworks-flavien|Millwright") { continue }
+            if (-not [string]::IsNullOrWhiteSpace($entry.InstallLocation)) {
+                $installedPython = Join-Path $entry.InstallLocation "resources\python\python.exe"
+                if (Test-Path -LiteralPath $installedPython -PathType Leaf) { [void]$candidates.Add($installedPython) }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($entry.DisplayIcon)) {
+                $iconMatch = [regex]::Match([string]$entry.DisplayIcon, '^\s*"?([^",]+\.exe)')
+                if ($iconMatch.Success) {
+                    $appDir = Split-Path -Parent $iconMatch.Groups[1].Value
+                    $installedPython = Join-Path $appDir "resources\python\python.exe"
+                    if (Test-Path -LiteralPath $installedPython -PathType Leaf) { [void]$candidates.Add($installedPython) }
+                }
+            }
+        }
+    } catch {
+        # Registry discovery is optional; continue with process/PATH candidates.
+    }
+}
+
 try {
     $processes = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue
     foreach ($process in $processes) {

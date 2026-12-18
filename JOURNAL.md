@@ -17,6 +17,19 @@
 
 ## Journal
 
+### 2026-12-15 — Sonde bloquée avant COM : runtime pywin32 non détecté
+
+- Cinquième essai utilisateur : PowerShell ne trouve aucun interpréteur Python
+  avec pywin32 ; le script n'a pas démarré le pilote Python, ne s'est pas
+  connecté à SolidWorks et n'a ouvert/modifié aucun document.
+- Le lanceur élargit maintenant la détection aux dossiers d'installation
+  Electron usuels, aux entrées de désinstallation (InstallLocation/DisplayIcon),
+  aux processus Alice/Millwright et à `vendor/python` local, puis vérifie l'import
+  pywin32 avant d'exécuter la sonde. Aucun chemin utilisateur n'est journalisé.
+- Si aucun runtime n'est présent, prochaine piste : confirmer si l'app Alice
+  installée existe ; sinon préparer localement le runtime sidecar officiel
+  (pywin32) plutôt que réessayer le COM PowerShell.
+
 ### 2026-12-15 — Abandon du COM PowerShell ; pilote basé sur le sidecar pywin32
 
 - Quatrième essai : `GetDocuments` échoue encore dans PowerShell avec
