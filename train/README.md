@@ -1,13 +1,25 @@
 # Données et entraînement — Alice / SolidWorks
 
-## Décision immédiate : pas de compte Colab pour l'instant
+## Décision calcul : Colab sera probablement utile pour l'entraînement
 
-**Je te conseille de ne pas créer de compte Colab maintenant et de ne rien y
-uploader.** Colab peut fournir un GPU pratique pour exécuter un entraînement
-QLoRA ; il ne transforme pas, à lui seul, des fichiers CAO en exemples utiles.
-Nous déciderons du lieu d'entraînement après avoir construit et validé un vrai
-petit corpus, puis comparé ce besoin aux capacités de ton PC. Les GPU gratuits
-et leur disponibilité ne sont pas garantis.
+Matériel communiqué : **SolidWorks 2023 SP5**, Intel Core i7-1360P (12 cœurs /
+16 processeurs logiques), **31,7 Go de RAM**, NVIDIA RTX A500 Laptop **4 Go de
+VRAM**, 324 Go libres sur C:. Ce PC est bien adapté à l'extraction locale via
+SolidWorks et à l'inférence Ollama, mais **je ne recommande pas d'y tenter le
+QLoRA de qwen2.5:3b** : 4 Go de VRAM est trop contraignant ; la RAM système ne
+remplace pas la VRAM pour un entraînement pratique.
+
+**Conclusion : oui, Colab présente un vrai intérêt comme machine GPU pour le
+fine-tuning**, probablement avec une session T4/16 Go si elle est proposée. La
+disponibilité GPU/quota varie ; on vérifiera la mémoire réelle au lancement et
+on n'achètera aucun abonnement par défaut. En revanche, Colab ne convertit pas
+les CAO en données et ne peut pas piloter le SolidWorks Windows local.
+
+Tu peux créer un compte Google si tu veux être prêt, mais **ce n'est pas urgent**
+et nous n'y téléverserons rien tant qu'un dataset fiable et autorisé n'existe
+pas. Les fichiers SolidWorks/PDF et la première extraction restent sur ton PC.
+Ne téléverse aucun fichier CAO/PDF, capture ou export métier vers Google Drive,
+Colab, Hugging Face ou un autre service sans autorisation explicite.
 
 Tes centaines de PDF, `.SLDDRW`, `.SLDPRT` et `.SLDASM` sont potentiellement
 très utiles, mais **les fichiers natifs ne sont pas directement des exemples
@@ -99,13 +111,14 @@ que les preuves n'établissent pas.
 
 ### D. Choix de la machine, puis entraînement éventuel
 
-- Si ton PC possède un GPU compatible avec assez de VRAM, on évaluera un
-  entraînement local (souvent plus complexe à installer sous Windows ; WSL2 peut
-  être une option).
-- Sinon, Colab peut servir **seulement pour le corpus d'entraînement expurgé et
-  autorisé**. Il faut alors accepter que ce corpus soit transféré dans une
-  session cloud. La disponibilité GPU/quotas dépend du compte et du moment ; je
-  ne promets ni T4 gratuit ni durée fixe.
+- Au vu du matériel communiqué (RTX A500, 4 Go), **la piste locale n'est pas
+  recommandée pour ce fine-tuning 3B** ; on pourra la reconsidérer seulement si
+  une autre machine/GPU est disponible.
+- Colab est la piste GPU la plus simple envisagée, **uniquement avec un corpus
+  d'entraînement expurgé et autorisé**. Il faut accepter que ce corpus soit
+  transféré dans une session cloud. La disponibilité GPU/quotas dépend du compte
+  et du moment ; je ne promets ni T4 gratuit ni durée fixe. Vérifier qu'une
+  session propose réellement assez de VRAM avant d'envoyer le moindre fichier.
 - Avant entraînement : fixer un split train/validation/test par document,
   dédupliquer et vérifier les labels. Après : exporter/importer le modèle dans
   Ollama, puis l'évaluer sur le même banc et surtout sur des cas réels inédits.

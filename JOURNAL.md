@@ -17,6 +17,23 @@
 
 ## Journal
 
+### 2026-12-15 — Spécifications PC + décision Colab pour le fine-tuning
+
+- L'utilisateur confirme **SolidWorks 2023 SP5** ; matériel : **Intel Core
+  i7-1360P** (12 cœurs/16 threads), **31,7 Go RAM**, NVIDIA **RTX A500 Laptop
+  4 Go VRAM**, Intel Iris Xe intégrée ; **324 Go libres** sur C:.
+- Diagnostic : PC adapté à SolidWorks, à l'extraction locale et à l'inférence
+  Ollama ; entraînement QLoRA 3B local non recommandé avec seulement 4 Go VRAM.
+  **Colab devient la piste GPU recommandée**, mais uniquement une fois le corpus
+  réel validé, et après vérification de la VRAM réellement disponible ; aucun
+  GPU/quotas gratuits garantis.
+- Données CAO natives et PDF restent locaux. Ne transférer vers Colab que des
+  exemples expurgés, autorisés par l'utilisateur ; pas de sortie
+  `synthetic-smoke.jsonl`.
+- Aucun compte/abonnement nécessaire aujourd'hui : la collecte locale et le
+  pilote de données précèdent l'entraînement. Si l'utilisateur crée un compte
+  Google entre-temps, ne rien téléverser ni connecter à Drive pour ce projet.
+
 ### 2026-12-15 — Données CAO : stratégie local-first + rectification dataset
 
 - L'utilisateur dispose de centaines de PDF, `.SLDDRW`, `.SLDPRT` et
