@@ -1,1 +1,4 @@
 Millwright/
+
+# dataset SFT régénérable (node train/build_dataset.mjs)
+train/dataset.jsonl

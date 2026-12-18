@@ -17,6 +17,27 @@
 
 ## Journal
 
+### 2026-12-18 — Étape 4 : dataset SFT v1 (128 traces) + baseline verrouillée
+
+- **Baseline OFFICIELLE : qwen2.5:3b = 6/18** (scoring v3, run3 utilisateur)
+  — trace `read_guidance` → paraphrase de la bible, zéro `audit_drawing`,
+  zéro capture. Étape2 CLOSE.
+- **Étape 4 livrée : `train/build_dataset.mjs`** → `train/dataset.jsonl`
+  (**128 traces**, 5,1 Mo, **gitignoré** = régénérable) :
+  - prompt système RÉEL du dépôt + règles L3 avant chaque tour assistant
+    (fidèle inférence) ;
+  - séquence d'or imposée : `read_guidance → audit_drawing →
+    analyze_view(plan1) → analyze_view(coupe) → synthèse` ;
+  - amplification : 8 kickoffs ×4 synthèses d'or (terrain M-260061-4,
+    matière « lu sur le plan » v41, honnêteté « non vérifié », format
+    bulletin) ×4 paires de questions ;
+  - selftest :128/128 traces conformes, protocole vérifié sur toutes ✓.
+- **`IA-LOCALE.md`** créé = tracker du projet8 étapes (scores, commandes,
+  états) ; `train/README.md` = pipeline4→6 (dataset → Colab QLoRA → GGUF →
+  `ollama create alice-sw` → ré-éval, cible ≥14/18).
+- Prochaine livraison : **étape5** = `train/colab_qlora.py` (script d'entraînement
+  à exécuter sur Colab T4 — hors bac à sable, non testable ici).
+
 ### 2026-12-18 — Run2 après fix contexte : 9/18 + scoring v3 (verdicts seulement)
 
 - **Run2 (ctx 8192)** : **9/18** — progrès : `read_guidance` appelé en
