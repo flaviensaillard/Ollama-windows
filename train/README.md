@@ -182,10 +182,13 @@ SolidWorks (mètres pour les longueurs, radians pour les angles) ; aucun code
 d’énumération n’est traduit, aucune norme n’est appliquée et aucune valeur
 absente n’est remplacée par zéro. Les états d’API sont conservés. Le premier essai
 réel v2 a retourné `AttributeError` pour `GetLowerTolValue` / `GetUpperTolValue`
-sur les cotes de dessin et de modèle : il ne valide donc aucune tolérance. Le v3
-remplace ces membres par `GetMinValue` / `GetMaxValue`, mais cette nouvelle
-lecture reste à valider en COM sur le poste Windows/SolidWorks ; un statut partiel
-n’est pas un verdict sur le dessin.
+sur les cotes de dessin et de modèle : il ne valide donc aucune tolérance. Lors
+du nouvel essai COM v3, les diagnostics d’erreur de tolérance ont disparu et
+aucune cote du dessin n’est signalée avec un état de tolérance incomplet ; cela
+valide l’accès aux extrema API pour ce cas, pas leur interprétation ni leur
+conformité. Le snapshot reste `SNAPSHOT_PARTIAL` à cause d’un `GetText` en erreur,
+qui peut laisser le texte de cote incomplet ; un statut partiel n’est pas un
+verdict sur le dessin.
 
 Pour les informations associées à une feuille, il rapproche
 [`ISheet.CustomPropertyView`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.html)
