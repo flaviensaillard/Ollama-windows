@@ -125,10 +125,17 @@ Première sonde (références et structure des vues seulement, **pas un dataset*
 # L'extension peut être omise si Windows la masque.
 ```
 
-La sonde refuse un dessin déjà ouvert, s'attache à l'instance SolidWorks en
-cours (n'en démarre pas une cachée), demande Silent + ReadOnly, vérifie le mode
-lecture seule, ne sauvegarde jamais et ferme le document qu'elle a elle-même
-ouvert. Elle écrit un JSON **local** sous `%LOCALAPPDATA%\AliceSolidWorksPilot`
+PowerShell ne fait ici que lancer `train/pilot_solidworks.py` avec l'interpréteur
+pywin32 déjà fourni par Alice/Millwright (ou un Python local qui a pywin32).
+La sonde utilise le même wrapper COM/STA que le sidecar, s'attache par
+`GetActiveObject` à SolidWorks déjà lancé (n'en démarre pas une instance cachée),
+refuse un dessin déjà ouvert, demande Silent + ReadOnly, vérifie le mode lecture
+seule et ne sauvegarde jamais. SolidWorks peut charger automatiquement une
+pièce référencée pour afficher le plan ; la sonde ne l'ouvre pas elle-même et
+referme seulement les documents référencés nouvellement chargés qu'elle confirme
+en lecture seule (sinon elle les laisse ouverts et le signale). Elle ferme aussi
+le dessin qu'elle a elle-même ouvert. Elle écrit un JSON **local** sous
+`%LOCALAPPDATA%\AliceSolidWorksPilot`
 avec des identifiants de chemin hachés, indices de vues, échelles, extensions et
 présence des références — sans chemin, nom, dimension ni texte de plan. Ne pas
 téléverser ce JSON. Le premier essai porte sur un dessin à une feuille ; la

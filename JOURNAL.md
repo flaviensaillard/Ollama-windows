@@ -17,6 +17,20 @@
 
 ## Journal
 
+### 2026-12-15 — Abandon du COM PowerShell ; pilote basé sur le sidecar pywin32
+
+- Quatrième essai : `GetDocuments` échoue encore dans PowerShell avec
+  `TYPE_E_ELEMENTNOTFOUND` même via `InvokeMember`; toujours avant ouverture du
+  dessin, donc aucun document n'a été lu ou modifié.
+- On arrête les variantes COM directes en PowerShell. Le pilote utilise désormais
+  `train/pilot_solidworks.py` avec le wrapper pywin32/STA déjà présent dans
+  `Millwright/sidecar` ; `pilot_solidworks.ps1` ne fait que trouver/lancer un
+  Python avec pywin32 (bundled Alice prioritaire). Connexion `GetActiveObject`
+  uniquement, ouverture `Silent + ReadOnly`, aucun save; le rapport reste local.
+- Vérifications ici : `py_compile` + `git diff --check` OK. Non testable ici avec
+  SolidWorks Windows ; on demande maintenant un dernier essai avec le mécanisme
+  COM réellement utilisé par Alice, pas de nouveau contournement à la main.
+
 ### 2026-12-15 — Correctif sonde : TYPE_E_ELEMENTNOTFOUND sur l'adaptateur COM
 
 - Troisième essai utilisateur : le contrôle `GetDocuments` a échoué avec
