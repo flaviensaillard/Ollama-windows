@@ -17,6 +17,28 @@
 
 ## Journal
 
+### 2026-12-18 — Étape 2 : banc d'éval baseline (Alice × Ollama)
+
+- **Projet IA locale dédiée SolidWorks** (décision utilisateur : garder Alice,
+  modèle local hyper-spécialisé) — plan en8 étapes (0 brancher →1 modèle →
+  2 baseline → 3 config → 4 dataset → 5 entraîner → 6 mesurer → 7 vision).
+- **Étape 2 livrée : `eval/`** à la racine :
+  - `eval/baseline.mjs` — rejoue le circuit réel d'Alice (prompts du dépôt,
+    outils sidecar réels, résultats canned des runs v43) SANS SolidWorks ;
+    score **18 checks** (protocole4 / complétude7 / interdits3 / règles4) ;
+    scorecard + JSON horodaté dans `eval/results/` ;
+    `--selftest` valide le banc (parfait18/18, fautif6/18 détecté) ✓ ;
+  - `eval/tools.json` — schémas réels `audit_drawing` + `read_guidance` (dump
+    du registry sidecar) ;
+  - `eval/fixtures.mjs` — résultats d'outils des runs v43 + vérité terrain ;
+  - `eval/README.md` — usage, checks, limites (pas de vision : points image
+    notés sur honnêteté de ligne, « non vérifié » acceptable).
+- Alice possède déjà le preset **Ollama (local)** (`localhost:11434/v1`,
+  `src/shared/presets.ts`) — étape0 = `winget install Ollama.Ollama` +
+  `ollama pull qwen2.5:3b` + Réglages Alice.
+- Modèle de base choisi : **qwen2.5:3b** (tool-calling officiel, FR correct,
+  q4 ≈2 Go) ; variante minimale qwen2.5:1.5b.
+
 ### 2026-12-15 — v43 : sondes sys + « les DEUX captures » (run v42 analysé)
 
 - **Run v42** : `SW-Matériau` n'a **RIEN émis** (v42 = muet en cas d'échec,
