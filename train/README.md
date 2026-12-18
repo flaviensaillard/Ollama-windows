@@ -104,8 +104,8 @@ entre dessin et modèle perd une partie de cette vérité terrain.
 ### B. Pilote en lecture seule sur un petit échantillon
 
 Ne pas passer directement à 10–20 dossiers : commencer par **un seul dessin
-à une feuille**, celui dont le pilote de références a déjà réussi. Le snapshot
-v1 ci-dessous ne parcourt aucun dossier et n'ouvre que les références directes
+à une feuille**, celui dont le pilote de références a déjà réussi. Le script de
+snapshot ne parcourt aucun dossier et n'ouvre que les références directes
 réellement exposées par ses vues. Après examen des compteurs et de la couverture
 API, on décidera s'il faut compléter l'extraction avant d'élargir l'échantillon.
 
@@ -171,8 +171,18 @@ les vues/échelles, cotes et fragments de texte, notes/annotations et propriét�
 générales du dessin. `GetDisplayDimensions` est la source primaire des cotes ;
 le parcours des annotations ne sert de repli pour ces cotes que si cette source
 échoue ou reste incomplète, afin d'éviter une seconde lecture COM redondante.
-Les annotations et les notes restent parcourues. Pour les informations associées
-à une feuille, il rapproche
+Les annotations et les notes restent parcourues. Le schéma v2 ajoute, pour chaque
+cote, une tentative de lecture en lecture seule du type (`IDimension.GetToleranceType`)
+et des valeurs basse/haute (`IDimension.Tolerance` → `ITolerance.GetLowerTolValue` /
+`GetUpperTolValue`). Les nombres restent dans les unités système SolidWorks
+(mètres pour les longueurs, radians pour les angles) ; aucun code d’énumération
+n’est traduit, aucune norme n’est appliquée et aucune valeur absente n’est remplacée
+par zéro. Les états d’API sont conservés ; si les membres ne sont pas accessibles,
+le snapshot doit rester `SNAPSHOT_PARTIAL`. Cette extension n’a pas encore été
+validée sur le poste Windows/SolidWorks : le prochain essai réel sert d’abord à
+valider la liaison COM, pas à certifier les tolérances du dessin.
+
+Pour les informations associées à une feuille, il rapproche
 [`ISheet.CustomPropertyView`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.html)
 des vues réellement exposées par
 [`ISheet.GetViews`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~GetViews.html),
@@ -219,7 +229,9 @@ jamais les noms eux-mêmes. Ne partage jamais le JSON.
 Ce snapshot n'est ni un audit visuel ni un dataset. Il ne tranche pas la présence
 d'axes, le sens des hachures, les symboles Ø/longueur, les profondeurs de
 filetage ou l'absence de défaut. Ces verdicts restent liés à une capture de la
-vue réelle. Une matière absente ou vide dans l'API n'est **jamais** interprétée
+vue réelle ; il faut aussi lire visuellement la représentation des tolérances
+particulières, la note générale de tolérance et la portée des symboles de
+rugosité. Une matière absente ou vide dans l'API n'est **jamais** interprétée
 comme un cartouche blanc ; traitement/finition vide reste normal. Les captures
 et la validation humaine viendront après contrôle de cette extraction.
 
