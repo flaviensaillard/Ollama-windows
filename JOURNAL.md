@@ -21,6 +21,15 @@
 
 ## Journal
 
+### 2026-12-15 — Diagnostic et corrections vérifiables des appels COM du snapshot
+
+- Contrats vérifiés dans le miroir public de SOLIDWORKS API Help : [`GetText`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDisplayDimension~GetText.md), [`GetDimension2`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDisplayDimension~GetDimension2.md), [`CustomPropertyManager`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDocExtension~CustomPropertyManager.md), [`Get3`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ICustomPropertyManager~Get3.md) et [`ISheet.CustomPropertyView`](https://github.com/skarpsill/SWAPI/blob/main/markdown/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.md).
+- `IDisplayDimension.GetText` exige un argument `WhichText`; la valeur `swDimensionTextAll` (`0`) n'est pas valide. Le snapshot l'appelait sans argument. Il lit maintenant les fragments `prefix`, `suffix`, `callout_above` et `callout_below`, expose chaque état, et précise qu'il ne reconstruit pas la chaîne affichée complète ni les appels de trou.
+- `GetDimension2(0)` est un appel valide (l'index ne sert qu'aux cotes de chanfrein) ; `GetDimension` est le repli obsolète. Le code remplaçait les erreurs réelles par un `RuntimeError` synthétique : il conserve maintenant séparément les erreurs de chaque méthode, leur HRESULT numérique et leur nombre, sans texte COM privé, et marque la couverture cote partielle si un objet reste inaccessible.
+- `ICustomPropertyManager` attend un nom de configuration, pas un nom de feuille. Le snapshot n'appelle plus `CustomPropertyManager(sheet_name)` ; il résout `ISheet.CustomPropertyView` vers une vue et le scope du modèle/configuration correspondant. Si le lien est absent ou ambigu, il reste non résolu et le snapshot reste partiel au lieu de deviner.
+- Le `Get3` Python en dispatch dynamique était déjà identifié comme sensible aux paramètres ByRef. Le snapshot passe désormais deux `VARIANT(VT_BYREF | VT_BSTR)` et conserve les valeurs brutes/résolues ; un échec ne devient pas une propriété vide.
+- `train/README.md` explique le nouveau chemin de portée feuille et confirme que seule la ligne agrégée (comptes, méthodes, types et HRESULT) peut être partagée. 22 tests simulés passent, ainsi que `py_compile` et `git diff --check`. Le sandbox n'a pas SolidWorks/COM Windows : aucune résolution réelle n'est revendiquée avant un essai local unique ; le JSON reste privé et n'a pas été demandé.
+
 ### 2026-12-15 — Hypothèse sur les annotations inconnues non confirmée
 
 - L'essai Windows après `89f7059` a rendu exactement les mêmes catégories et comptes

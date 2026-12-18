@@ -167,9 +167,11 @@ comme une commande après `PS>` ; l'espace dans le chemin sera alors accepté.
 
 Le snapshot suit uniquement les références vues par SolidWorks ; il ne cherche
 pas un fichier homonyme et ne scanne pas le dossier plat. Il tente d'extraire
-les vues/échelles, cotes et textes affichés, notes/annotations, propriétés de
-document et de feuille, puis propriétés/configuration, matière exposée par
-l'API, fonctions/features et équations du ou des modèles directs. Il vérifie
+les vues/échelles, cotes et fragments de texte, notes/annotations et propriétés
+générales du dessin. Pour les informations associées à une feuille, il suit la
+vue choisie par SolidWorks vers le modèle et sa configuration ; le nom de feuille
+n'est pas passé comme nom de configuration. Il relève aussi la matière exposée
+par l'API, les fonctions/features et les équations des modèles directs. Il vérifie
 chaque ouverture de modèle en lecture seule ; aucune source n'est enregistrée.
 Le script ferme le dessin qu'il a ouvert, puis vérifie à nouveau les documents
 SolidWorks présents par leur chemin complet. Il ne ferme qu'une référence nouvelle
@@ -183,12 +185,14 @@ qu'un autre plan ouvert utilise cette même pièce.
 Le JSON riche est écrit uniquement sous
 `%LOCALAPPDATA%\AliceSolidWorksPilot\snapshots`. Il contient des noms,
 textes métier, cotes, fonctions et propriétés : **ne pas l'envoyer ici, dans
-Drive, dans Colab ni dans le dépôt**. La console n'affiche que des compteurs.
+Drive, dans Colab ni dans le dépôt**. La console n'affiche que des compteurs et
+une ligne de diagnostic agrégée sans données du plan.
 Tu peux me communiquer uniquement la ligne `SNAPSHOT_WRITTEN` ou
 `SNAPSHOT_PARTIAL`, les compteurs et, si elle apparaît, la ligne `Partial
-categories (safe diagnostics)`. Cette ligne contient seulement des catégories,
-états, méthodes API et types d'erreur ; elle exclut les noms de propriétés, les
-chemins et les valeurs métier. Ne partage jamais le JSON.
+categories (safe diagnostics)`. Cette ligne contient uniquement des catégories,
+états, comptes agrégés, méthodes API, types d'erreur et codes HRESULT numériques ;
+elle exclut les noms de propriétés, les noms de feuille/vue, les chemins et les
+valeurs métier. Ne partage jamais le JSON.
 
 Ce snapshot n'est ni un audit visuel ni un dataset. Il ne tranche pas la présence
 d'axes, le sens des hachures, les symboles Ø/longueur, les profondeurs de

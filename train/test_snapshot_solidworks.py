@@ -6,6 +6,11 @@ import unittest
 import snapshot_solidworks as snapshot
 
 
+class FakeByRef:
+    def __init__(self, value=""):
+        self.value = value
+
+
 class FakeCpm:
     def __init__(self, values):
         self.values = values
@@ -14,7 +19,12 @@ class FakeCpm:
         return tuple(self.values)
 
     def Get3(self, name, use_cached, raw, resolved):
-        return self.values[name]
+        result = self.values[name]
+        if isinstance(result, (list, tuple)) and len(result) >= 3:
+            raw.value = result[-2]
+            resolved.value = result[-1]
+            return result[0]
+        return result
 
 
 class FakeExtension:
@@ -67,14 +77,48 @@ class FakeDimension:
 
 
 class FakeDisplayDimension:
+    def __init__(self, text_parts=None):
+        self.text_parts = text_parts or {1: "Ø", 2: "", 3: "", 4: ""}
+        self.text_calls = []
+        self.dimension_indices = []
+
     def GetDimension2(self, index):
+        self.dimension_indices.append(index)
         return FakeDimension()
 
-    def GetText(self):
-        return "Ø20"
+    def GetText(self, which_text):
+        self.text_calls.append(which_text)
+        return self.text_parts.get(which_text, "")
 
     def GetAnnotation(self):
         return FakePosition()
+
+
+class com_error(Exception):
+    def __init__(self, hresult, private_detail):
+        self.hresult = hresult
+        super().__init__(hresult, private_detail)
+
+
+class FakeBrokenDisplayDimension(FakeDisplayDimension):
+    def GetDimension2(self, index):
+        raise com_error(-2147352571, "private model detail")
+
+    def GetDimension(self):
+        raise com_error(-2147352562, "private fallback detail")
+
+
+class FakeFailingTextDisplayDimension(FakeDisplayDimension):
+    def GetText(self, which_text):
+        raise com_error(-2147352571, "private dimension text")
+
+
+class FakeFailingCpm:
+    def GetNames(self):
+        return ("Treatment",)
+
+    def Get3(self, name, use_cached, raw, resolved):
+        raise com_error(-2147352571, "private property detail")
 
 
 class FakeAnnotation:
@@ -134,6 +178,19 @@ class FakeView:
 class FakeDrawing:
     def GetFirstView(self):
         return FakeView()
+
+
+class FakeSheet:
+    def __init__(self, custom_property_view):
+        self.CustomPropertyView = custom_property_view
+
+
+class FakeDrawingWithSheet:
+    def __init__(self, custom_property_view):
+        self.sheet = FakeSheet(custom_property_view)
+
+    def Sheet(self, name):
+        return self.sheet
 
 
 class FakeFeature:
@@ -198,6 +255,16 @@ class FakeUnreadableOpenDocument:
         raise RuntimeError("COM path lookup failed")
 
 
+class FakeBrokenDimensionView(FakeView):
+    def GetDisplayDimensions(self):
+        return (FakeBrokenDisplayDimension(),)
+
+
+class FakeBrokenDimensionDrawing:
+    def GetFirstView(self):
+        return FakeBrokenDimensionView()
+
+
 class FakeSheetFormatView(FakeView):
     def GetDisplayDimensions(self):
         return None
@@ -230,12 +297,15 @@ class SnapshotSemanticsTests(unittest.TestCase):
     def setUp(self):
         self.old_sw_get = snapshot.sw_get
         self.old_typeinfo = snapshot.typeinfo
+        self.old_make_byref_bstr = snapshot.make_byref_bstr
         snapshot.sw_get = fake_sw_get
         snapshot.typeinfo = FakeTypeInfo
+        snapshot.make_byref_bstr = FakeByRef
 
     def tearDown(self):
         snapshot.sw_get = self.old_sw_get
         snapshot.typeinfo = self.old_typeinfo
+        snapshot.make_byref_bstr = self.old_make_byref_bstr
 
     def test_get3_blank_is_not_a_visual_blank_cartouche(self):
         prop = snapshot.property_payload("Matériau", (1, "", ""), "drawing_sheet:Sheet1")
@@ -257,7 +327,7 @@ class SnapshotSemanticsTests(unittest.TestCase):
         prop = snapshot.property_payload("Matière", (0, "SW-Matériau@Default", "POM-C"), "model")
         self.assertEqual(prop["raw_value"], "SW-Matériau@Default")
         self.assertEqual(prop["resolved_value"], "POM-C")
-        self.assertEqual(prop["get3_result_code"], 0)
+        self.assertEqual(prop["get3_return_value"], 0)
         self.assertEqual(prop["state"], "api_returned_value")
 
     def test_property_scope_reports_names_and_values_without_inference(self):
@@ -267,6 +337,52 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(result["status"], "api_returned_values")
         self.assertEqual(result["properties"][0]["name"], "Treatment")
         self.assertEqual(result["properties"][0]["state"], "api_returned_blank")
+        self.assertEqual(result["properties"][0]["get3_return_value"], 1)
+        self.assertEqual(result["properties"][0]["raw_value"], "")
+        self.assertEqual(result["properties"][0]["resolved_value"], "")
+
+    def test_get3_errors_keep_hresult_and_count_without_private_message(self):
+        reader = snapshot.SnapshotReader()
+        doc = FakeDocument({"": FakeFailingCpm()})
+        result = reader.collect_property_scope(doc, "", "drawing_document")
+        self.assertEqual(result["status"], "partial_api_error")
+        self.assertEqual(result["properties"][0]["state"], "get_value_api_error")
+        self.assertEqual(reader.errors[0]["api_member"], "Get3")
+        self.assertEqual(reader.errors[0]["hresult"], "0x80020005")
+        self.assertEqual(reader.errors[0]["count"], 1)
+        self.assertNotIn("private property detail", str(reader.errors))
+        reader.note_error("properties", "Get3", com_error(-2147352571, "another private message"))
+        self.assertEqual(reader.errors[0]["count"], 2)
+        self.assertNotIn("another private message", str(reader.errors))
+        diagnostics = snapshot.safe_partial_diagnostics({"extraction_errors": reader.errors})
+        self.assertIn("api_error_kinds=properties/Get3/com_error/0x80020005:2", diagnostics)
+        self.assertNotIn("private", diagnostics)
+
+    def test_sheet_custom_properties_resolve_through_the_configured_model_view(self):
+        reader = snapshot.SnapshotReader()
+        views = [
+            {"view_id": "sheet-0-view-000", "view_name": "Sheet1", "model_id": None,
+             "referenced_configuration": None},
+            {"view_id": "sheet-0-view-001", "view_name": "Vue de face", "model_id": "model-hash",
+             "referenced_configuration": "Default"},
+        ]
+        source = reader.collect_sheet_property_source(
+            FakeDrawingWithSheet("Vue de face"), "Sheet1", views)
+        self.assertEqual(source["status"], "resolved_model_view")
+        self.assertEqual(source["source_view_id"], "sheet-0-view-001")
+        self.assertEqual(source["source_model_id"], "model-hash")
+        self.assertEqual(source["model_property_scope"], "model_configuration:Default")
+        self.assertEqual(reader.errors, [])
+
+    def test_sheet_custom_property_source_is_not_guessed_when_unset(self):
+        reader = snapshot.SnapshotReader()
+        source = reader.collect_sheet_property_source(
+            FakeDrawingWithSheet(""), "Sheet1", [
+                {"view_id": "sheet-0-view-001", "view_name": "Vue de face",
+                 "model_id": "model-hash", "referenced_configuration": "Default"},
+            ])
+        self.assertEqual(source["status"], "custom_property_view_unset")
+        self.assertIsNone(source["source_model_id"])
 
     def test_missing_property_manager_is_not_reported_as_empty(self):
         doc = FakeDocument({})
@@ -279,6 +395,49 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(snapshot.as_number((1, 0.25)), 1.0)
         self.assertIsNone(snapshot.as_number(True))
 
+    def test_dimension_uses_documented_index_and_text_parts(self):
+        reader = snapshot.SnapshotReader()
+        display_dimension = FakeDisplayDimension()
+        record = reader.dimension_record(display_dimension, "view-1", "test", "view:view-1")
+        self.assertIsNotNone(record)
+        self.assertEqual(display_dimension.dimension_indices, [0])
+        self.assertEqual(display_dimension.text_calls, [1, 2, 3, 4])
+        self.assertEqual(record["display_text_parts"]["prefix"], "Ø")
+        self.assertEqual(record["display_text_part_states"]["suffix"], "api_returned_blank")
+
+    def test_dimension_text_errors_keep_their_hresult_and_partial_state(self):
+        reader = snapshot.SnapshotReader()
+        record = reader.dimension_record(
+            FakeFailingTextDisplayDimension(), "view-1", "test", "view:view-1")
+        self.assertIsNotNone(record)
+        self.assertEqual(record["display_text_api_state"], "api_error")
+        self.assertEqual(reader.errors[0]["api_member"], "GetText")
+        self.assertEqual(reader.errors[0]["hresult"], "0x80020005")
+        self.assertEqual(reader.errors[0]["count"], 4)
+        self.assertEqual(reader.dimension_issue_status("view:view-1", True), "partial_api_error")
+        self.assertNotIn("private", str(reader.errors))
+
+    def test_dimension_fallback_errors_are_not_replaced_by_generic_runtime_error(self):
+        reader = snapshot.SnapshotReader()
+        record = reader.dimension_record(
+            FakeBrokenDisplayDimension(), "view-1", "test", "view:view-1")
+        self.assertIsNone(record)
+        self.assertEqual([error["api_member"] for error in reader.errors],
+                         ["GetDimension2", "GetDimension"])
+        self.assertEqual([error["hresult"] for error in reader.errors],
+                         ["0x80020005", "0x8002000E"])
+        self.assertEqual(reader.dimension_issue_status("view:view-1", False), "api_error")
+        self.assertNotIn("private", str(reader.errors))
+
+    def test_view_dimension_api_failures_propagate_to_incomplete_status(self):
+        reader = snapshot.SnapshotReader()
+        views, _, status = snapshot.collect_view_chain(
+            reader, FakeBrokenDimensionDrawing(), "Sheet1", "C:/private/sample.slddrw")
+        self.assertEqual(status, "api_returned_values")
+        self.assertEqual(views[0]["dimensions"], [])
+        self.assertEqual(views[0]["dimensions_status"], "api_error")
+        self.assertIn("GetDimension2", [error["api_member"] for error in reader.errors])
+
     def test_view_chain_preserves_dimension_text_and_note_provenance(self):
         views, references, status = snapshot.collect_view_chain(
             snapshot.SnapshotReader(), FakeDrawing(), "Sheet1", "C:/private/sample.slddrw"
@@ -286,8 +445,10 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(status, "api_returned_values")
         self.assertEqual(references, {})
         self.assertEqual(len(views), 1)
-        self.assertEqual(views[0]["dimensions"][0]["display_text"], "Ø20")
-        self.assertEqual(views[0]["dimensions"][0]["view_id"], "sheet-0-view-000")
+        dimension = views[0]["dimensions"][0]
+        self.assertEqual(dimension["display_text_parts"]["prefix"], "Ø")
+        self.assertEqual(dimension["display_text_api_state"], "api_returned_values")
+        self.assertEqual(dimension["view_id"], "sheet-0-view-000")
         self.assertEqual(views[0]["notes"][0]["text"], "M6 x 12 prof. 8")
         self.assertEqual(views[0]["notes"][0]["source_methods"], ["GetNotes"])
 
@@ -308,7 +469,7 @@ class SnapshotSemanticsTests(unittest.TestCase):
         )
         self.assertEqual(status, "api_returned_values")
         self.assertEqual(views[0]["dimensions_status"], "annotation_fallback")
-        self.assertEqual(views[0]["dimensions"][0]["display_text"], "Ø20")
+        self.assertEqual(views[0]["dimensions"][0]["display_text_parts"]["prefix"], "Ø")
         self.assertEqual(views[0]["notes"][0]["text"], "M6 x 12 prof. 8")
         self.assertEqual(views[0]["annotations_status"], "api_returned_values")
 
@@ -387,6 +548,11 @@ class SnapshotSemanticsTests(unittest.TestCase):
                     "scope": "drawing_sheet:private-sheet-name",
                     "status": "property_manager_unavailable",
                 }],
+                "sheet_property_sources": [{
+                    "sheet_name": "private-sheet-name",
+                    "custom_property_view": "private-view-name",
+                    "status": "custom_property_view_unmatched",
+                }],
                 "source_file_unchanged_during_snapshot": True,
             },
             "direct_model_references": [{
@@ -411,10 +577,12 @@ class SnapshotSemanticsTests(unittest.TestCase):
         reasons = snapshot.partial_reasons(report)
         diagnostics = snapshot.safe_partial_diagnostics(report)
         self.assertTrue(partial)
-        self.assertEqual(reasons, ["dimension_status", "drawing_property_status", "api_errors=1"])
+        self.assertEqual(reasons, ["dimension_status", "drawing_property_status",
+                                   "drawing_sheet_property_source_status", "api_errors=1"])
         self.assertIn("dimension_states_drawing_view=api_error:1", diagnostics)
         self.assertIn("drawing_property_states_sheet=property_manager_unavailable:1", diagnostics)
-        self.assertIn("api_error_kinds=other/GetNames/RuntimeError:1", diagnostics)
+        self.assertIn("drawing_sheet_property_source_states=custom_property_view_unmatched:1", diagnostics)
+        self.assertIn("api_error_kinds=other/GetNames/RuntimeError/no_hresult:1", diagnostics)
         self.assertNotIn("private-name", diagnostics)
         self.assertNotIn("private-sheet-name", diagnostics)
         self.assertNotIn("private-value", diagnostics)
