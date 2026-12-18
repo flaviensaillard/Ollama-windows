@@ -21,6 +21,27 @@
 
 ## Journal
 
+### 2026-12-15 — Lookup feuille sans correspondance ; éviter le re-parcours COM redondant
+
+- Essai Windows après `2726b7a` : le statut reste `SNAPSHOT_PARTIAL`, avec
+  les compteurs de lecture seule et de fermeture inchangés. Le diagnostic sûr
+  donne `drawing_sheet_view_lookup=views:13,names_read:13,matches:0` : les
+  13 entrées de `ISheet.GetViews` exposent un nom, mais aucune ne correspond
+  aux alias de nom comparés avec `CustomPropertyView`. La source feuille reste
+  non résolue ; ne pas choisir arbitrairement `views[0]` ni demander le JSON.
+- Les 72 erreurs étaient concentrées sur 18 annotations `annotation_type_1` ;
+  chaque `GetDimension2`/`GetDimension` comptait l'échec direct et le re-essai
+  après flag du membre, d'où 36 occurrences par méthode. `8b99165` ne compte
+  plus que l'échec final et n'effectue ce re-parcours de dimensions d'annotation
+  que si `GetDisplayDimensions` a échoué ou laissé un problème non résolu.
+  Notes et métadonnées d'annotations restent extraites ; le fallback demeure
+  disponible quand la liste primaire est vide/incomplète.
+- Validation locale : **31 tests simulés OK**, `py_compile` et
+  `git diff --check` OK. Le nouvel essai Windows est nécessaire ; si le lookup
+  demeure à 0 correspondance, prochaine vérification locale : dans les propriétés
+  de la feuille, confirmer que `CustomPropertyView` désigne bien une vue du
+  dessin. Ne communiquer que le statut, les compteurs et la ligne agrégée sûre.
+
 ### 2026-12-15 — Nouvelle sonde COM : annotation spécifique et diagnostic du lookup feuille
 
 - L'essai Windows après `12cfa2d` est encore `SNAPSHOT_PARTIAL`, avec les
