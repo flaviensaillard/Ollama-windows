@@ -73,12 +73,9 @@ class FakePosition:
 class FakeTolerance:
     def __init__(self):
         self.flagged_members = []
-
-    def GetLowerTolValue(self):
-        return -0.0001
-
-    def GetUpperTolValue(self):
-        return 0.0002
+        # SolidWorks exposes these as niladic dispatch properties, not methods.
+        self.GetMinValue = 0.0199
+        self.GetMaxValue = 0.0202
 
 
 class FakeDimension:
@@ -655,8 +652,10 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(record["display_text_part_states"]["suffix"], "api_returned_blank")
         self.assertEqual(record["tolerance"]["status"], "api_returned_values")
         self.assertEqual(record["tolerance"]["tolerance_type_api"], 2)
-        self.assertEqual(record["tolerance"]["lower_tolerance_api_value"], -0.0001)
-        self.assertEqual(record["tolerance"]["upper_tolerance_api_value"], 0.0002)
+        self.assertEqual(record["tolerance"]["minimum_dimension_api_value"], 0.0199)
+        self.assertEqual(record["tolerance"]["maximum_dimension_api_value"], 0.0202)
+        self.assertNotIn("GetMinValue", FakeDimension.Tolerance.flagged_members)
+        self.assertNotIn("GetMaxValue", FakeDimension.Tolerance.flagged_members)
 
     def test_dimension_tolerance_none_is_not_inferred_as_zero(self):
         class NoToleranceDimension(FakeDimension):
@@ -673,17 +672,16 @@ class SnapshotSemanticsTests(unittest.TestCase):
         record = reader.dimension_record(NoToleranceDisplay(), "view-1", "test", "view:view-1")
         self.assertEqual(record["tolerance"]["tolerance_type_api"], 0)
         self.assertEqual(record["tolerance"]["tolerance_object_api_state"], "api_returned_none")
-        self.assertIsNone(record["tolerance"]["lower_tolerance_api_value"])
-        self.assertIsNone(record["tolerance"]["upper_tolerance_api_value"])
+        self.assertIsNone(record["tolerance"]["minimum_dimension_api_value"])
+        self.assertIsNone(record["tolerance"]["maximum_dimension_api_value"])
         self.assertEqual(record["tolerance"]["status"], "partial_api_returned_none")
 
     def test_dimension_tolerance_partial_api_error_is_preserved(self):
-        class UpperOnlyTolerance:
-            def GetUpperTolValue(self):
-                return 0.0002
+        class MaximumOnlyTolerance:
+            GetMaxValue = 0.0202
 
         class PartialToleranceDimension(FakeDimension):
-            Tolerance = UpperOnlyTolerance()
+            Tolerance = MaximumOnlyTolerance()
 
         class PartialToleranceDisplay(FakeDisplayDimension):
             def GetDimension2(self, index):
@@ -691,10 +689,10 @@ class SnapshotSemanticsTests(unittest.TestCase):
 
         reader = snapshot.SnapshotReader()
         record = reader.dimension_record(PartialToleranceDisplay(), "view-1", "test", "view:view-1")
-        self.assertEqual(record["tolerance"]["upper_tolerance_api_state"], "api_returned_value")
-        self.assertEqual(record["tolerance"]["lower_tolerance_api_state"], "api_error")
+        self.assertEqual(record["tolerance"]["maximum_dimension_api_state"], "api_returned_value")
+        self.assertEqual(record["tolerance"]["minimum_dimension_api_state"], "api_error")
         self.assertEqual(record["tolerance"]["status"], "partial_api_error")
-        self.assertIn("GetLowerTolValue", [error["api_member"] for error in reader.errors])
+        self.assertIn("GetMinValue", [error["api_member"] for error in reader.errors])
 
     def test_dimension_dispatch_attribute_error_retries_typed_interface(self):
         snapshot.win32_client = FakeWin32Client

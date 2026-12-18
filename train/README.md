@@ -171,16 +171,21 @@ les vues/échelles, cotes et fragments de texte, notes/annotations et propriét�
 générales du dessin. `GetDisplayDimensions` est la source primaire des cotes ;
 le parcours des annotations ne sert de repli pour ces cotes que si cette source
 échoue ou reste incomplète, afin d'éviter une seconde lecture COM redondante.
-Les annotations et les notes restent parcourues. Le schéma v2 ajoute, pour chaque
-cote, une tentative de lecture en lecture seule du type (`IDimension.GetToleranceType`)
-et des valeurs basse/haute (`IDimension.Tolerance` → `ITolerance.GetLowerTolValue` /
-`GetUpperTolValue`). Les nombres restent dans les unités système SolidWorks
-(mètres pour les longueurs, radians pour les angles) ; aucun code d’énumération
-n’est traduit, aucune norme n’est appliquée et aucune valeur absente n’est remplacée
-par zéro. Les états d’API sont conservés ; si les membres ne sont pas accessibles,
-le snapshot doit rester `SNAPSHOT_PARTIAL`. Cette extension n’a pas encore été
-validée sur le poste Windows/SolidWorks : le prochain essai réel sert d’abord à
-valider la liaison COM, pas à certifier les tolérances du dessin.
+Les annotations et les notes restent parcourues. Le schéma v3 tente, pour chaque
+cote, de lire en lecture seule le type (`IDimension.GetToleranceType`) et les
+valeurs absolues minimale/maximale (`IDimension.Tolerance` →
+`ITolerance.GetMinValue` / `GetMaxValue`). En liaison pywin32 tardive, ces deux
+membres sont lus comme propriétés sans argument, pas forcés comme méthodes. Ils
+représentent les extrêmes complets de la cote, **pas** les écarts inférieur et
+supérieur par rapport au nominal. Les nombres restent dans les unités système
+SolidWorks (mètres pour les longueurs, radians pour les angles) ; aucun code
+d’énumération n’est traduit, aucune norme n’est appliquée et aucune valeur
+absente n’est remplacée par zéro. Les états d’API sont conservés. Le premier essai
+réel v2 a retourné `AttributeError` pour `GetLowerTolValue` / `GetUpperTolValue`
+sur les cotes de dessin et de modèle : il ne valide donc aucune tolérance. Le v3
+remplace ces membres par `GetMinValue` / `GetMaxValue`, mais cette nouvelle
+lecture reste à valider en COM sur le poste Windows/SolidWorks ; un statut partiel
+n’est pas un verdict sur le dessin.
 
 Pour les informations associées à une feuille, il rapproche
 [`ISheet.CustomPropertyView`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.html)

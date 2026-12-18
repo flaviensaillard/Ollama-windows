@@ -477,11 +477,13 @@ class SnapshotReader:
         return values, states, status, display_dimension
 
     def dimension_tolerance_record(self, dimension, section: str) -> dict:
-        """Read tolerance metadata/values without changing the dimension.
+        """Read tolerance type and absolute min/max values without editing the dimension.
 
-        SolidWorks exposes tolerance type through IDimension and tolerance
-        values through its Tolerance object. Preserve raw system-unit values;
-        do not map enum numbers to names or infer absent limits as zero.
+        SolidWorks exposes tolerance type through IDimension and dimension
+        extrema through its Tolerance object. GetMinValue/GetMaxValue are
+        niladic dispatch properties in the late-bound API. Preserve their raw
+        system-unit values; do not mislabel them as deviations from nominal,
+        map enum numbers to names, or infer absent values as zero.
         """
         context = "dimension_tolerance"
         result: dict[str, Any] = {
@@ -489,13 +491,14 @@ class SnapshotReader:
             "tolerance_type_api": None,
             "tolerance_type_api_state": "not_attempted",
             "tolerance_object_api_state": "not_attempted",
-            "lower_tolerance_api_value": None,
-            "lower_tolerance_api_state": "not_attempted",
-            "upper_tolerance_api_value": None,
-            "upper_tolerance_api_state": "not_attempted",
+            "minimum_dimension_api_value": None,
+            "minimum_dimension_api_state": "not_attempted",
+            "maximum_dimension_api_value": None,
+            "maximum_dimension_api_state": "not_attempted",
             "value_unit_note": (
                 "Raw API values use the same system-unit basis as system_value "
-                "(metres for length, radians for angle); interpretation depends on tolerance type."
+                "(metres for length, radians for angle). GetMinValue/GetMaxValue "
+                "are absolute dimension extrema, not deviations from nominal."
             ),
             "source_methods": [],
         }
@@ -537,10 +540,11 @@ class SnapshotReader:
             result["tolerance_object_api_state"] = "api_returned_value"
             result["source_methods"].append("IDimension.Tolerance")
             for label, member in (
-                ("lower_tolerance_api_value", "GetLowerTolValue"),
-                ("upper_tolerance_api_value", "GetUpperTolValue"),
+                ("minimum_dimension_api_value", "GetMinValue"),
+                ("maximum_dimension_api_value", "GetMaxValue"),
             ):
-                self.flag_member(tolerance, member)
+                # These are niladic properties, not dispatch methods: do not
+                # force _FlagAsMethod before reading them.
                 ok_value, raw_value, tolerance = self.call_interface_member(
                     tolerance, "ITolerance", member,
                     section=section, error_context=context,
@@ -562,8 +566,8 @@ class SnapshotReader:
         states = (
             result["tolerance_type_api_state"],
             result["tolerance_object_api_state"],
-            result["lower_tolerance_api_state"],
-            result["upper_tolerance_api_state"],
+            result["minimum_dimension_api_state"],
+            result["maximum_dimension_api_state"],
         )
         if all(state == "api_returned_value" for state in states):
             result["status"] = "api_returned_values"
@@ -1416,7 +1420,7 @@ def inspect_drawing(drawing_path: str) -> dict:
         else:
             raise RuntimeError("SolidWorks returned an unexpected sheet-list type")
         if len(sheet_names) != 1:
-            raise RuntimeError("Snapshot v2 accepts exactly one sheet; no snapshot was inspected")
+            raise RuntimeError("Snapshot v3 accepts exactly one sheet; no snapshot was inspected")
         sheet_name = sheet_names[0]
 
         # Snapshot only the views directly in this drawing; never search the folder
@@ -1549,7 +1553,7 @@ def inspect_drawing(drawing_path: str) -> dict:
             reader.truncations.append("extraction_error_detail_limit")
         drawing_material_api = []
         report = {
-            "schema": "alice-solidworks-local-snapshot-v2",
+            "schema": "alice-solidworks-local-snapshot-v3",
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "status": "unreviewed_local_snapshot",
             "drawing": {
