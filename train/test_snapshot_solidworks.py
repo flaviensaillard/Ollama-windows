@@ -208,6 +208,22 @@ class FakeSheetFormatDrawing:
         return FakeSheetFormatView()
 
 
+class FakeUnknownTypeAnnotation(FakeAnnotation):
+    def GetTypeName2(self):
+        return "Unknown"
+
+
+class FakeUnknownTypeAnnotationView(FakeView):
+    def GetDisplayDimensions(self):
+        return ()
+
+    def GetNotes(self):
+        return ()
+
+    def GetFirstAnnotation2(self):
+        return FakeUnknownTypeAnnotation(-1, FakeDisplayDimension())
+
+
 class FakeAnnotationOnlyView(FakeView):
     def GetDisplayDimensions(self):
         raise AttributeError("GetDisplayDimensions unavailable")
@@ -311,6 +327,20 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(views[0]["dimensions"][0]["display_text"], "Ø20")
         self.assertEqual(views[0]["notes"][0]["text"], "M6 x 12 prof. 8")
         self.assertEqual(views[0]["annotations_status"], "api_returned_values")
+
+    def test_unknown_annotation_type_is_not_guessed_as_dimension_or_note(self):
+        reader = snapshot.SnapshotReader()
+        annotations, notes, dimensions, status = reader.collect_annotations(
+            FakeUnknownTypeAnnotationView(), "sheet-0-view-001", "view:test"
+        )
+        self.assertEqual(status, "api_returned_values")
+        self.assertEqual(len(annotations), 1)
+        self.assertEqual(annotations[0]["annotation_type_api"], -1)
+        self.assertEqual(annotations[0]["annotation_type_name_api"], "Unknown")
+        self.assertEqual(annotations[0]["specific_text"], "Ø20")
+        self.assertEqual(notes, [])
+        self.assertEqual(dimensions, [])
+        self.assertEqual(reader.errors, [])
 
     def test_feature_dimensions_keep_configuration_and_feature_identity(self):
         tree = snapshot.SnapshotReader().collect_features(FakePart(), "Default")
