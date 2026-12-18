@@ -54,6 +54,11 @@ class FakeTypeInfo:
     def flag_doc(*args, **kwargs):
         return 0
 
+    @staticmethod
+    def flag_members(obj, *members):
+        obj.flagged_members.extend(members)
+        return len(members)
+
 
 class FakeNote:
     def GetText(self):
@@ -116,6 +121,7 @@ class FakeFailingTextDisplayDimension(FakeDisplayDimension):
 class FakeUnboundDisplayDimension:
     def __init__(self):
         self.typed = FakeDisplayDimension()
+        self._oleobj_ = self.typed
 
     def GetDimension2(self, index):
         raise AttributeError("IDispatch member is not exposed on this proxy")
@@ -132,6 +138,44 @@ class FakeWin32Client:
         return obj.typed
 
 
+class FakeLateBoundTypeInfo(FakeTypeInfo):
+    @staticmethod
+    def is_late_bound(obj):
+        return isinstance(obj, FakeLateBoundDisplayDimension)
+
+
+class FakeLateBoundDisplayDimension(FakeUnboundDisplayDimension):
+    def __init__(self):
+        super().__init__()
+        self.flagged_members = []
+
+    def GetDimension2(self, index):
+        if "GetDimension2" not in self.flagged_members:
+            raise AttributeError("member has not been flagged")
+        return self.typed.GetDimension2(index)
+
+    def GetText(self, which_text):
+        if "GetText" not in self.flagged_members:
+            raise AttributeError("member has not been flagged")
+        return self.typed.GetText(which_text)
+
+    def GetAnnotation(self):
+        if "GetAnnotation" not in self.flagged_members:
+            raise AttributeError("member has not been flagged")
+        return self.typed.GetAnnotation()
+
+
+class FakeCastToTypeErrorClient:
+    class dynamic:
+        @staticmethod
+        def Dispatch(raw):
+            return raw
+
+    @staticmethod
+    def CastTo(obj, interface):
+        raise TypeError("private CastTo implementation detail")
+
+
 class FakeFailingCpm:
     def GetNames(self):
         return ("Treatment",)
@@ -145,6 +189,7 @@ class FakeAnnotation:
         self.annotation_type = annotation_type
         self.specific = specific
         self.next_annotation = next_annotation
+        self.flagged_members = []
 
     def GetType(self):
         return self.annotation_type
@@ -223,6 +268,7 @@ class FakeSheet:
     def __init__(self, custom_property_view, views=()):
         self.CustomPropertyView = custom_property_view
         self.views = tuple(views)
+        self.flagged_members = []
 
     def GetViews(self):
         return self.views
@@ -232,6 +278,7 @@ class FakeUnboundSheet:
     def __init__(self, custom_property_view, views=()):
         self.CustomPropertyView = custom_property_view
         self.typed = FakeSheet(custom_property_view, views)
+        self.flagged_members = []
 
     def GetViews(self):
         raise AttributeError("ISheet member is not exposed on this proxy")
@@ -425,6 +472,9 @@ class SnapshotSemanticsTests(unittest.TestCase):
                 FakeSheetView("Vue de face", name2="alternate-name"),
             ]), "Sheet1", views, "C:/private/sample.slddrw")
         self.assertEqual(source["status"], "resolved_model_view")
+        self.assertEqual(source["sheet_view_count"], 1)
+        self.assertEqual(source["sheet_view_names_read"], 1)
+        self.assertEqual(source["sheet_view_name_match_count"], 1)
         self.assertEqual(source["source_view_id"], "sheet-0-view-001")
         self.assertEqual(source["source_model_id"], "model-hash")
         self.assertEqual(source["model_property_scope"], "model_configuration:Default")
@@ -442,6 +492,7 @@ class SnapshotSemanticsTests(unittest.TestCase):
                 "model_id": "model-hash", "referenced_configuration": "Default",
             }], "C:/private/sample.slddrw")
         self.assertEqual(source["status"], "resolved_model_view")
+        self.assertIn("GetViews", drawing.sheet.flagged_members)
         self.assertEqual(reader.errors, [])
         self.assertEqual(reader.binding_fallbacks[("ISheet", "sheet_property_source")], 1)
 
@@ -533,6 +584,28 @@ class SnapshotSemanticsTests(unittest.TestCase):
         })
         self.assertIn("com_binding_fallbacks=IDisplayDimension/GetDisplayDimensions:1", diagnostic)
 
+    def test_dimension_dynamic_dispatch_rebinds_when_castto_fails(self):
+        snapshot.win32_client = FakeCastToTypeErrorClient
+        reader = snapshot.SnapshotReader()
+        record = reader.dimension_record(
+            FakeUnboundDisplayDimension(), "view-1", "GetDisplayDimensions", "view:view-1")
+        self.assertIsNotNone(record)
+        self.assertEqual(reader.errors, [])
+        self.assertEqual(reader.binding_fallbacks[("IDisplayDimension", "GetDisplayDimensions")], 1)
+
+    def test_late_bound_dimension_retries_after_flagging_the_exact_member(self):
+        snapshot.typeinfo = FakeLateBoundTypeInfo
+        snapshot.win32_client = FakeCastToTypeErrorClient
+        reader = snapshot.SnapshotReader()
+        display_dimension = FakeLateBoundDisplayDimension()
+        record = reader.dimension_record(
+            display_dimension, "view-1", "GetDisplayDimensions", "view:view-1")
+        self.assertIsNotNone(record)
+        self.assertEqual(reader.errors, [])
+        self.assertCountEqual(display_dimension.flagged_members,
+                              ["GetDimension2", "GetText", "GetAnnotation"])
+        self.assertEqual(reader.binding_fallbacks[("IDisplayDimension", "GetDisplayDimensions")], 3)
+
     def test_dimension_text_errors_keep_their_hresult_and_partial_state(self):
         reader = snapshot.SnapshotReader()
         record = reader.dimension_record(
@@ -589,6 +662,18 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertTrue(views[0]["is_sheet_format_view"])
         self.assertEqual(views[0]["dimension_sources"]["GetDisplayDimensions"], "api_returned_none")
         self.assertEqual(views[0]["dimensions_status"], "api_returned_empty")
+
+    def test_annotation_specific_method_is_flagged_before_read(self):
+        annotation = FakeAnnotation(1, FakeDisplayDimension())
+
+        class SingleAnnotationView:
+            def GetFirstAnnotation2(self):
+                return annotation
+
+        result = snapshot.SnapshotReader().collect_annotations(
+            SingleAnnotationView(), "view-1", "view:view-1")
+        self.assertEqual(result[3], "api_returned_values")
+        self.assertIn("GetSpecificAnnotation", annotation.flagged_members)
 
     def test_annotation_traversal_is_a_fallback_for_dimensions_and_notes(self):
         views, _, status = snapshot.collect_view_chain(
@@ -680,6 +765,9 @@ class SnapshotSemanticsTests(unittest.TestCase):
                     "sheet_name": "private-sheet-name",
                     "custom_property_view": "private-view-name",
                     "status": "custom_property_view_unmatched",
+                    "sheet_view_count": 4,
+                    "sheet_view_names_read": 4,
+                    "sheet_view_name_match_count": 0,
                 }],
                 "source_file_unchanged_during_snapshot": True,
             },
@@ -714,6 +802,7 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertIn("dimension_states_drawing_view=api_error:1", diagnostics)
         self.assertIn("drawing_property_states_sheet=property_manager_unavailable:1", diagnostics)
         self.assertIn("drawing_sheet_property_source_states=custom_property_view_unmatched:1", diagnostics)
+        self.assertIn("drawing_sheet_view_lookup=views:4,names_read:4,matches:0", diagnostics)
         self.assertIn("api_error_kinds=other/GetNames/RuntimeError/no_hresult/unspecified:1", diagnostics)
         self.assertIn("com_binding_fallbacks=other/unspecified:4", diagnostics)
         self.assertNotIn("private-name", diagnostics)

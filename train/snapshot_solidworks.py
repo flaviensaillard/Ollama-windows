@@ -311,19 +311,52 @@ class SnapshotReader:
         return ok, value
 
     def cast_interface(self, obj, interface: str, section: str,
-                       error_context: str | None = None):
+                       error_context: str | None = None, member: str | None = None):
+        late_bound = getattr(typeinfo, "is_late_bound", None) if typeinfo is not None else None
+        if callable(late_bound):
+            try:
+                if late_bound(obj):
+                    if member:
+                        self.flag_member(obj, member)
+                    else:
+                        self.flag(obj, interface, section)
+                    return obj
+            except Exception:  # noqa: BLE001 - keep trying the compatible rebinding paths
+                pass
+
+        failures = []
         caster = getattr(win32_client, "CastTo", None) if win32_client is not None else None
-        if not callable(caster):
-            return None
+        if callable(caster):
+            try:
+                casted = caster(obj, interface)
+            except Exception as exc:  # noqa: BLE001
+                failures.append((f"CastTo:{interface}", exc))
+            else:
+                if casted is not None and casted is not False:
+                    self.flag(casted, interface, section)
+                    return casted
+
+        # Early-bound proxies can reject CastTo even though their underlying
+        # IDispatch supports the member. Re-wrap that dispatch dynamically, as
+        # sw_agent.bridge.as_iface does after its CastTo ladder.
         try:
-            casted = caster(obj, interface)
+            raw_dispatch = getattr(obj, "_oleobj_", None)
+            if raw_dispatch is not None:
+                dynamic = getattr(win32_client, "dynamic", None) if win32_client is not None else None
+                dispatcher = getattr(dynamic, "Dispatch", None)
+                if not callable(dispatcher):
+                    from win32com.client import dynamic as dynamic_module  # type: ignore
+                    dispatcher = dynamic_module.Dispatch
+                rebound = dispatcher(raw_dispatch)
+                if rebound is not None and rebound is not False:
+                    self.flag(rebound, interface, section)
+                    return rebound
         except Exception as exc:  # noqa: BLE001
-            self.note_error(section, f"CastTo:{interface}", exc, error_context)
-            return None
-        if casted is None or casted is False:
-            return None
-        self.flag(casted, interface, section)
-        return casted
+            failures.append((f"DynamicDispatch:{interface}", exc))
+
+        for member, exc in failures:
+            self.note_error(section, member, exc, error_context)
+        return None
 
     def call_interface_member(self, obj, interface: str, member: str, *args,
                               section: str, error_context: str) -> tuple[bool, Any, Any]:
@@ -332,7 +365,7 @@ class SnapshotReader:
             return True, value, obj
         used_obj = obj
         if isinstance(exc, AttributeError):
-            casted = self.cast_interface(obj, interface, section, error_context)
+            casted = self.cast_interface(obj, interface, section, error_context, member)
             if casted is not None:
                 used_obj = casted
                 ok_cast, value_cast, cast_exc = self.call_result(casted, member, *args)
@@ -350,6 +383,21 @@ class SnapshotReader:
             typeinfo.flag_methods(obj, interface)
         except Exception as exc:  # noqa: BLE001
             self.note_error(section, f"flag_methods:{interface}", exc)
+
+    def flag_member(self, obj, member: str) -> None:
+        flagger = getattr(typeinfo, "flag_members", None) if typeinfo is not None else None
+        if callable(flagger):
+            try:
+                flagger(obj, member)
+            except Exception:  # noqa: BLE001 - optional COM dispatch hint
+                pass
+            return
+        direct_flagger = getattr(obj, "_FlagAsMethod", None)
+        if callable(direct_flagger):
+            try:
+                direct_flagger(member)
+            except Exception:  # noqa: BLE001 - optional COM dispatch hint
+                pass
 
     def get_first_string(self, obj, members: tuple[str, ...], section: str) -> tuple[str | None, str | None]:
         for member in members:
@@ -566,6 +614,7 @@ class SnapshotReader:
             type_name_value = as_string(type_name) if ok_type_name else None
             annotation_name, _ = self.get_first_string(annotation, ("GetName",), section)
             position = self.position(annotation, section)
+            self.flag_member(annotation, "GetSpecificAnnotation")
             ok_specific, specific = self.call(annotation, "GetSpecificAnnotation",
                                               section=section, record_error=True)
             specific_text = None
@@ -667,6 +716,7 @@ class SnapshotReader:
         """
         result = {"sheet_name": sheet_name, "status": "sheet_unavailable",
                   "custom_property_view": None, "sheet_view_count": None,
+                  "sheet_view_names_read": None, "sheet_view_name_match_count": None,
                   "source_view_id": None, "source_model_id": None,
                   "source_configuration": None, "model_property_scope": None}
         ok_sheet, sheet = self.call(drawing, "Sheet", sheet_name,
@@ -692,6 +742,7 @@ class SnapshotReader:
             result["status"] = "custom_property_view_unset"
             return result
 
+        self.flag_member(sheet, "GetViews")
         ok_views, sheet_views, sheet = self.call_interface_member(
             sheet, "ISheet", "GetViews", section="sheet_properties",
             error_context="sheet_property_source")
@@ -705,21 +756,28 @@ class SnapshotReader:
         result["sheet_view_count"] = len(sheet_view_items)
         normalized_property_view = view_name.strip().casefold()
         sheet_view_matches = []
+        sheet_view_names_read = 0
         # Dynamic COM aliases can disagree; match the property against every supported name.
         for sheet_view in sheet_view_items:
             if sheet_view is None:
                 continue
             self.flag(sheet_view, "IView", "sheet_properties")
             matched_name = None
+            readable_name = False
             for member in ("GetName2", "Name", "GetName"):
                 ok_name, raw_name = self.call(sheet_view, member, section="sheet_properties")
                 candidate_name = as_string(raw_name) if ok_name else None
-                if (candidate_name and
-                        candidate_name.strip().casefold() == normalized_property_view):
-                    matched_name = candidate_name
-                    break
+                if candidate_name:
+                    readable_name = True
+                    if candidate_name.strip().casefold() == normalized_property_view:
+                        matched_name = candidate_name
+                        break
+            if readable_name:
+                sheet_view_names_read += 1
             if matched_name is not None:
                 sheet_view_matches.append((sheet_view, matched_name))
+        result["sheet_view_names_read"] = sheet_view_names_read
+        result["sheet_view_name_match_count"] = len(sheet_view_matches)
         if not sheet_view_matches:
             result["status"] = "custom_property_view_unmatched"
             return result
@@ -1526,6 +1584,23 @@ def safe_partial_diagnostics(report: dict) -> str:
             reasons.append("drawing_sheet_property_source_states=" + (source_states or "missing"))
         elif any(source.get("status") != "resolved_model_view" for source in sheet_sources):
             reasons.append("drawing_sheet_property_source_states=" + source_states)
+        unmatched_sources = [source for source in sheet_sources
+                             if source.get("status") == "custom_property_view_unmatched"]
+        if unmatched_sources:
+            def safe_total(key: str) -> str:
+                values = [source.get(key) for source in unmatched_sources]
+                valid = [value for value in values
+                         if isinstance(value, int) and not isinstance(value, bool) and value >= 0]
+                if len(valid) == len(values):
+                    return str(sum(valid))
+                return f"{sum(valid)}_partial" if valid else "unknown"
+
+            reasons.append(
+                "drawing_sheet_view_lookup="
+                f"views:{safe_total('sheet_view_count')},"
+                f"names_read:{safe_total('sheet_view_names_read')},"
+                f"matches:{safe_total('sheet_view_name_match_count')}"
+            )
     model_properties = [scope for model in inspected_models
                        for scope in model.get("property_scopes", [])]
     if any(scope.get("status") not in allowed_property_statuses for scope in model_properties):

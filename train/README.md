@@ -196,9 +196,11 @@ categories (safe diagnostics)`. Cette ligne contient uniquement des catégories,
 et codes HRESULT numériques ; elle exclut les noms de propriétés, les noms de
 feuille/vue, les chemins et les valeurs métier. Un élément
 `com_binding_fallbacks=...` indique qu'un appel ayant levé `AttributeError`
-sur le proxy COM a réussi après conversion vers l'interface SolidWorks
-correspondante ; ce repli réussi n'est pas, à lui seul, une erreur. Ne partage
-jamais le JSON.
+sur le proxy COM a réussi après repli vers l'interface ou le dispatch SolidWorks
+correspondant ; ce repli réussi n'est pas, à lui seul, une erreur. Si la source
+de propriété de feuille reste introuvable, `drawing_sheet_view_lookup` n'affiche
+que les nombres de vues renvoyées, de noms lisibles et de correspondances —
+jamais les noms eux-mêmes. Ne partage jamais le JSON.
 
 Ce snapshot n'est ni un audit visuel ni un dataset. Il ne tranche pas la présence
 d'axes, le sens des hachures, les symboles Ø/longueur, les profondeurs de
