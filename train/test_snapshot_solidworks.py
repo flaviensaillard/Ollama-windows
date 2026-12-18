@@ -162,6 +162,42 @@ class FakePart:
         return 1
 
 
+class FakeOpenDocument:
+    def __init__(self, path, title, read_only=True):
+        self.path = path
+        self.title = title
+        self.read_only = read_only
+
+    def GetPathName(self):
+        return self.path
+
+    def GetTitle(self):
+        return self.title
+
+    def IsOpenedReadOnly(self):
+        return self.read_only
+
+
+class FakeOpenApp:
+    def __init__(self, documents=(), close_succeeds=True):
+        self.documents = list(documents)
+        self.close_succeeds = close_succeeds
+        self.close_calls = []
+
+    def GetDocuments(self):
+        return tuple(self.documents)
+
+    def CloseDoc(self, title):
+        self.close_calls.append(title)
+        if self.close_succeeds:
+            self.documents = [doc for doc in self.documents if doc.title != title]
+
+
+class FakeUnreadableOpenDocument:
+    def GetPathName(self):
+        raise RuntimeError("COM path lookup failed")
+
+
 class FakeAnnotationOnlyView(FakeView):
     def GetDisplayDimensions(self):
         raise AttributeError("GetDisplayDimensions unavailable")
@@ -264,6 +300,58 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(dimension["configuration"], "Default")
         self.assertEqual(dimension["feature_id"], "feature-0001")
         self.assertNotIn("view_id", dimension)
+
+    def test_reference_unloaded_with_drawing_is_not_reported_left_open(self):
+        app = FakeOpenApp()
+        cleanup = {"new_references_closed_read_only": 0, "new_references_left_open": 0}
+        snapshot.close_new_model_references(
+            app, {"/models/part.sldprt": (True, True)}, cleanup
+        )
+        self.assertEqual(cleanup["new_references_closed_read_only"], 1)
+        self.assertEqual(cleanup["new_references_left_open"], 0)
+        self.assertEqual(app.close_calls, [])
+
+    def test_reference_close_uses_live_document_and_verifies_it_is_gone(self):
+        doc = FakeOpenDocument("/models/part.sldprt", "part.sldprt")
+        app = FakeOpenApp([doc])
+        cleanup = {"new_references_closed_read_only": 0, "new_references_left_open": 0}
+        snapshot.close_new_model_references(
+            app, {"/models/part.sldprt": (True, True)}, cleanup
+        )
+        self.assertEqual(app.close_calls, ["part.sldprt"])
+        self.assertEqual(cleanup["new_references_closed_read_only"], 1)
+        self.assertEqual(cleanup["new_references_left_open"], 0)
+
+    def test_reference_that_cannot_be_closed_is_reported_left_open(self):
+        doc = FakeOpenDocument("/models/part.sldprt", "part.sldprt")
+        app = FakeOpenApp([doc], close_succeeds=False)
+        cleanup = {"new_references_closed_read_only": 0, "new_references_left_open": 0}
+        snapshot.close_new_model_references(
+            app, {"/models/part.sldprt": (True, True)}, cleanup
+        )
+        self.assertEqual(cleanup["new_references_closed_read_only"], 0)
+        self.assertEqual(cleanup["new_references_left_open"], 1)
+
+    def test_preexisting_reference_is_never_closed(self):
+        doc = FakeOpenDocument("/models/part.sldprt", "part.sldprt")
+        app = FakeOpenApp([doc])
+        cleanup = {"new_references_closed_read_only": 0, "new_references_left_open": 0}
+        snapshot.close_new_model_references(
+            app, {"/models/part.sldprt": (False, True)}, cleanup
+        )
+        self.assertEqual(app.close_calls, [])
+        self.assertEqual(cleanup["new_references_closed_read_only"], 0)
+        self.assertEqual(cleanup["new_references_left_open"], 0)
+
+    def test_unreadable_open_document_is_not_mistaken_for_a_closed_reference(self):
+        app = FakeOpenApp([FakeUnreadableOpenDocument()])
+        cleanup = {"new_references_closed_read_only": 0, "new_references_left_open": 0}
+        snapshot.close_new_model_references(
+            app, {"/models/part.sldprt": (True, True)}, cleanup
+        )
+        self.assertEqual(app.close_calls, [])
+        self.assertEqual(cleanup["new_references_closed_read_only"], 0)
+        self.assertEqual(cleanup["new_references_left_open"], 1)
 
 
 if __name__ == "__main__":

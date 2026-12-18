@@ -756,6 +756,64 @@ def open_doc_read_only(app, path: str, document_type: int):
     return result
 
 
+def find_open_doc(app, path: str):
+    """Find a live document by full path; raise if an open document is uninspectable."""
+    path_lookup_failed = False
+    for candidate in open_docs(app):
+        if candidate is None:
+            continue
+        try:
+            if same_path(document_path(candidate), path):
+                return candidate
+        except Exception:  # noqa: BLE001 — uncertain state must not be called closed.
+            path_lookup_failed = True
+    if path_lookup_failed:
+        raise RuntimeError("Could not verify all currently open document paths")
+    return None
+
+
+def close_new_model_references(app, documents: dict[str, tuple[bool, bool]],
+                               cleanup: dict) -> None:
+    """Close only new, read-only references that still exist after the drawing closes.
+
+    Closing the drawing can itself unload its model documents. Re-enumerate the
+    application's live documents before using a COM object captured from a view;
+    that object may already be stale by then.
+    """
+    for model_path, (should_close, was_read_only) in documents.items():
+        if not should_close:
+            continue
+        try:
+            model_doc = find_open_doc(app, model_path)
+        except Exception:  # noqa: BLE001
+            cleanup["new_references_left_open"] += 1
+            continue
+        if model_doc is None:
+            if was_read_only:
+                cleanup["new_references_closed_read_only"] += 1
+            continue
+        try:
+            if not bool(sw_get(model_doc, "IsOpenedReadOnly")):
+                cleanup["new_references_left_open"] += 1
+                continue
+            title = document_title(model_doc)
+            if not title:
+                cleanup["new_references_left_open"] += 1
+                continue
+            app.CloseDoc(title)
+        except Exception:  # noqa: BLE001 — verify actual state below before reporting.
+            pass
+        try:
+            still_open = find_open_doc(app, model_path) is not None
+        except Exception:  # noqa: BLE001 — inability to verify means leave it for the user.
+            cleanup["new_references_left_open"] += 1
+            continue
+        if still_open:
+            cleanup["new_references_left_open"] += 1
+        elif was_read_only:
+            cleanup["new_references_closed_read_only"] += 1
+
+
 def inspect_drawing(drawing_path: str) -> dict:
     raw = win32_client.GetActiveObject("SldWorks.Application")
     app = win32_client.dynamic.Dispatch(getattr(raw, "_oleobj_", raw))
@@ -779,7 +837,7 @@ def inspect_drawing(drawing_path: str) -> dict:
     previous_title = document_title(previous)
     opened_drawing = False
     drawing_read_only = False
-    model_docs_to_close: dict[str, tuple[Any, bool]] = {}
+    model_docs_to_close: dict[str, tuple[bool, bool]] = {}
     cleanup = {"drawing_closed_by_script": False,
                "new_references_closed_read_only": 0,
                "new_references_left_open": 0}
@@ -895,7 +953,7 @@ def inspect_drawing(drawing_path: str) -> dict:
 
             close_eligible = (opened_by_script or
                               os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
-            model_docs_to_close[model_key] = (model_doc, close_eligible)
+            model_docs_to_close[model_key] = (close_eligible, False)
             model_read_only = False
             try:
                 model_path_from_doc = document_path(model_doc)
@@ -903,7 +961,7 @@ def inspect_drawing(drawing_path: str) -> dict:
                     model_entry["inspection_status"] = "document_path_mismatch"
                     should_close = (opened_by_script or
                                     os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
-                    model_docs_to_close[model_key] = (model_doc, should_close)
+                    model_docs_to_close[model_key] = (should_close, False)
                     model_results.append(model_entry)
                     continue
                 actual_type = int(sw_get(model_doc, "GetType") or 0)
@@ -913,7 +971,7 @@ def inspect_drawing(drawing_path: str) -> dict:
                 model_entry["opened_read_only"] = model_read_only
                 should_close = (opened_by_script or
                                 os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
-                model_docs_to_close[model_key] = (model_doc, should_close)
+                model_docs_to_close[model_key] = (should_close, model_read_only)
                 if not model_read_only:
                     model_entry["inspection_status"] = "refused_not_read_only"
                     model_results.append(model_entry)
@@ -947,7 +1005,7 @@ def inspect_drawing(drawing_path: str) -> dict:
                 model_entry["inspection_status"] = "inspection_error"
                 should_close = (opened_by_script or
                                 os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
-                model_docs_to_close[model_key] = (model_doc, should_close)
+                model_docs_to_close[model_key] = (should_close, model_read_only)
             model_results.append(model_entry)
 
         drawing_material_api = []
@@ -990,31 +1048,20 @@ def inspect_drawing(drawing_path: str) -> dict:
             ],
         }
     finally:
-        # Never close documents that were open before this script. Close only
-        # newly opened docs after verifying their read-only state.
+        # Close the drawing first: SolidWorks may unload its referenced models
+        # with it, invalidating COM objects captured from the drawing's views.
         try:
             if opened_drawing and drawing_doc is not None and drawing_read_only:
                 title = document_title(drawing_doc)
                 if title:
                     app.CloseDoc(title)
-                    cleanup["drawing_closed_by_script"] = True
+                    cleanup["drawing_closed_by_script"] = find_open_doc(app, target) is None
         except Exception:  # noqa: BLE001
             pass
-        for model_doc, should_close in model_docs_to_close.values():
-            if not should_close or model_doc is None:
-                continue
-            try:
-                if bool(sw_get(model_doc, "IsOpenedReadOnly")):
-                    title = document_title(model_doc)
-                    if title:
-                        app.CloseDoc(title)
-                        cleanup["new_references_closed_read_only"] += 1
-                    else:
-                        cleanup["new_references_left_open"] += 1
-                else:
-                    cleanup["new_references_left_open"] += 1
-            except Exception:  # noqa: BLE001
-                cleanup["new_references_left_open"] += 1
+        # Re-enumerate live documents by full path. If SolidWorks already closed
+        # a reference with the drawing, do not mistake its stale proxy for an
+        # open model; otherwise close only a still-open, newly loaded read-only one.
+        close_new_model_references(app, model_docs_to_close, cleanup)
         if previous_title:
             try:
                 app.ActivateDoc3(previous_title, False, 0, _byref_int())
@@ -1141,7 +1188,7 @@ def main() -> int:
     print("It contains business names, dimensions, notes and properties. Do not upload or send it.")
     print("Visual review is still required; the snapshot makes no visual verdicts or training labels.")
     if counts["new_references_left_open"]:
-        print("A model reference was not confirmed read-only or remained open; another drawing may be using it. Do not save it.")
+        print("A model reference remains open or its close state could not be verified. Do not save it.")
     if partial:
         print("Some API fields may be incomplete; report aggregate counts/status only, not the JSON contents.")
     return 0

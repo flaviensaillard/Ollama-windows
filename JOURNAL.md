@@ -21,6 +21,25 @@
 
 ## Journal
 
+### 2026-12-15 — Deuxième snapshot partiel : vérification de fermeture à fiabiliser
+
+- L'utilisateur a lancé le snapshot depuis la racine du dépôt avec les commandes
+  complètes ; le dessin et le modèle ont de nouveau été inspectés en lecture seule,
+  avec les mêmes compteurs, mais le rapport reste `SNAPSHOT_PARTIAL` et indique
+  encore `new_references_left_open: 1`.
+- Le nettoyage utilisait après fermeture du dessin l'ancien objet COM de la vue,
+  potentiellement déjà invalide. `train/snapshot_solidworks.py` réénumère désormais
+  les documents ouverts par chemin complet, ne ferme qu'une référence nouvelle
+  encore ouverte et confirmée en lecture seule, puis vérifie sa fermeture. Un
+  chemin de document illisible est traité comme un état incertain, pas comme une
+  fermeture réussie. Le message ne suppose plus qu'un autre plan était ouvert.
+- Ajout de tests simulés sur référence déjà déchargée, fermeture confirmée, échec
+  de fermeture, chemin illisible et préservation d'une référence préexistante ;
+  syntaxe validée, `git diff --check` propre, 13 tests réussis. Aucun SolidWorks/COM
+  Windows n'est disponible dans l'environnement : la correction reste à valider par
+  un prochain essai local.
+- README mis à jour ; ni JSON ni détail métier demandé ou partagé.
+
 ### 2026-12-15 — Commandes PowerShell lancées depuis le mauvais dossier
 
 - L'utilisateur a tenté `git pull` et le lanceur depuis son dossier personnel,

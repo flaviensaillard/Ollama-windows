@@ -171,12 +171,14 @@ les vues/échelles, cotes et textes affichés, notes/annotations, propriétés d
 document et de feuille, puis propriétés/configuration, matière exposée par
 l'API, fonctions/features et équations du ou des modèles directs. Il vérifie
 chaque ouverture de modèle en lecture seule ; aucune source n'est enregistrée.
-Le script ferme le dessin qu'il a ouvert et seulement les références nouvelles
-confirmées en lecture seule, puis tente de restaurer le document actif. Une autre
-mise en plan ouverte peut utiliser la même pièce et empêcher sa fermeture : c'est
-pourquoi tous les documents SolidWorks doivent être fermés avant cet essai. Si une
-référence n'est pas confirmée en lecture seule ou ne peut pas être fermée, le script
-la laisse ouverte et l'indique ; ne l'enregistre pas et ne force pas sa fermeture.
+Le script ferme le dessin qu'il a ouvert, puis vérifie à nouveau les documents
+SolidWorks présents par leur chemin complet. Il ne ferme qu'une référence nouvelle
+encore ouverte et confirmée en lecture seule ; si SolidWorks l'a déjà fermée avec
+le dessin, il ne réutilise pas son ancien objet COM. Il vérifie ensuite que la
+référence n'est plus ouverte avant de compter sa fermeture. Si son état est incertain
+ou si elle reste ouverte, le script l'indique ; ne l'enregistre pas et ne force pas
+sa fermeture. Garder tous les documents SolidWorks fermés avant l'essai évite aussi
+qu'un autre plan ouvert utilise cette même pièce.
 
 Le JSON riche est écrit uniquement sous
 `%LOCALAPPDATA%\AliceSolidWorksPilot\snapshots`. Il contient des noms,
