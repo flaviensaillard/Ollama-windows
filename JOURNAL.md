@@ -21,6 +21,29 @@
 
 ## Journal
 
+### 2026-12-15 — Nouvelle sonde COM : annotation spécifique et diagnostic du lookup feuille
+
+- L'essai Windows après `12cfa2d` est encore `SNAPSHOT_PARTIAL`, avec les
+  compteurs d'extraction et de nettoyage inchangés. Le résumé sûr situe les
+  erreurs dans `annotation_type_1` : 18 `GetDimension2` + 18 `GetDimension`
+  en `AttributeError/no_hresult` et 36 erreurs `CastTo:IDisplayDimension`
+  en `TypeError/no_hresult`. Le fallback `CastTo` précédent ne convient donc
+  pas à ces objets spécifiques d'annotation ; cela ne prouve pas une erreur
+  HRESULT de SolidWorks.
+- `a72237b` adapte le repli au type de proxy : late binding → flag explicite
+  du membre puis nouvel essai ; binding précoce → `CastTo`, puis repli sur un
+  `IDispatch` dynamique si `CastTo` échoue. Le script flagge aussi explicitement
+  les méthodes sans argument `IAnnotation.GetSpecificAnnotation` et
+  `ISheet.GetViews`, sans dépendre d'une table de méthodes générée.
+- Le source feuille demeure `custom_property_view_unmatched`. Le prochain
+  diagnostic sûr ajoute uniquement `views`, `names_read` et `matches`, jamais
+  les noms de vues ni la valeur `CustomPropertyView`. Aucun premier élément de
+  tableau n'est choisi par défaut : la correspondance reste non devinée tant
+  que la vue source n'est pas établie.
+- Validation locale : **30 tests simulés OK**, `py_compile` et
+  `git diff --check` OK. Le COM Windows reste à retester ; aucun JSON n'a été
+  demandé ni communiqué.
+
 ### 2026-12-15 — Repli COM typé et rapprochement des propriétés de feuille
 
 - L'essai Windows sur `174a85e` est resté `SNAPSHOT_PARTIAL` : les 36 erreurs
