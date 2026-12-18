@@ -26,14 +26,23 @@ function Get-PathId([string]$PathValue) {
 }
 
 if ([string]::IsNullOrWhiteSpace($DrawingPath)) {
-    $DrawingPath = Read-Host "Enter the full path to ONE .slddrw file"
+    $DrawingPath = Read-Host "Enter the full path or basename of ONE .slddrw file"
 }
 $DrawingPath = $DrawingPath.Trim().Trim('"')
+
+if (-not [string]::IsNullOrWhiteSpace($DrawingPath) -and
+    [System.IO.Path]::GetExtension($DrawingPath) -eq "") {
+    # Explorer often hides known extensions; accept the typed basename.
+    $withDrawingExtension = $DrawingPath + ".slddrw"
+    if (Test-Path -LiteralPath $withDrawingExtension -PathType Leaf) {
+        $DrawingPath = $withDrawingExtension
+    }
+}
 
 if ([string]::IsNullOrWhiteSpace($DrawingPath) -or
     [System.IO.Path]::GetExtension($DrawingPath).ToLowerInvariant() -ne ".slddrw" -or
     -not (Test-Path -LiteralPath $DrawingPath -PathType Leaf)) {
-    Write-Error "Select one existing .slddrw file. Nothing was opened."
+    Write-Error "File not found. Enter one .slddrw path or its basename without the hidden extension. Nothing was opened."
     exit 2
 }
 $DrawingPath = [System.IO.Path]::GetFullPath($DrawingPath)

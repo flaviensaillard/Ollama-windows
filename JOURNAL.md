@@ -17,6 +17,15 @@
 
 ## Journal
 
+### 2026-12-15 — Correctif sonde : extension cachée dans l'Explorateur
+
+- Premier essai utilisateur stoppé avant toute ouverture : le chemin saisi était
+  un basename sans `.SLDDRW` (extension masquée par Windows), et le script
+  exigeait l'extension. Aucun document SolidWorks n'a été ouvert ni modifié.
+- `pilot_solidworks.ps1` accepte maintenant soit le chemin complet, soit le
+  basename sans extension (il ajoute `.slddrw` seulement si ce fichier existe).
+  Le chemin exact fourni par l'utilisateur n'est pas enregistré dans le dépôt.
+
 ### 2026-12-15 — Première sonde SolidWorks locale, lecture seule
 
 - Ajout de `train/pilot_solidworks.ps1`, pilote d'UNE `.slddrw` via l'instance

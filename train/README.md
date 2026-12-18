@@ -121,7 +121,8 @@ Première sonde (références et structure des vues seulement, **pas un dataset*
 ```powershell
 # Garder SolidWorks 2023 lancé et visible ; fermer le dessin ciblé sans enregistrer.
 .\train\pilot_solidworks.ps1
-# Le script demandera localement le chemin complet d'un seul .slddrw.
+# Le script demandera localement le chemin d'un seul .slddrw.
+# L'extension peut être omise si Windows la masque.
 ```
 
 La sonde refuse un dessin déjà ouvert, s'attache à l'instance SolidWorks en
