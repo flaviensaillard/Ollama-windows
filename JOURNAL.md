@@ -22,10 +22,15 @@
 - Résultat utilisateur `SNAPSHOT_PARTIAL`, dessin confirmé lecture seule : 1 feuille,
   4 vues, 32 cotes, 2 notes, 94 annotations ; 1 référence de modèle unique,
   inspectée en lecture seule ; 43 features, 0 équation remontée, 19 propriétés.
-- Une référence nouvellement chargée est restée ouverte (`new_references_left_open: 1`).
-  L'utilisateur confirme l'avoir fermée manuellement et qu'aucun document SolidWorks
-  n'est ouvert maintenant. Le script a donc nécessité une fermeture manuelle ; ne
-  pas élargir le corpus ni relancer avant correction/validation du nettoyage.
+- Une référence est restée ouverte (`new_references_left_open: 1`). L'utilisateur
+  précise qu'une autre mise en plan était restée ouverte pendant cet essai ; elle a
+  pu garder la pièce référencée en usage. Ne pas forcer la fermeture ni interpréter
+  ceci comme un défaut de lecture seule ; fermer les documents SolidWorks non ciblés
+  avant un éventuel nouvel essai. Le dernier rapport reste `SNAPSHOT_PARTIAL`.
+- Clarifications ajoutées au lanceur/README : fermer tous les documents SolidWorks
+  non ciblés en gardant l'application ouverte ; saisir un chemin complet depuis la
+  racine du dépôt ; message de console expliquant qu'un autre plan peut retenir la
+  référence. Le script continue de laisser le document ouvert plutôt que forcer.
 - Les indicateurs locaux d'intégrité fichier n'ont pas été communiqués ; aucun JSON
   ni détail métier n'a été demandé ou partagé.
 - Les compteurs prouvent une extraction structurée non vide, pas l'exactitude

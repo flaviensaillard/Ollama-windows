@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $pythonScript -PathType Leaf) -or
 
 if ([string]::IsNullOrWhiteSpace($DrawingPath)) {
     if ($Snapshot) {
-        $DrawingPath = Read-Host "Chemin complet ou nom d'UN seul fichier .slddrw pour le snapshot local"
+        $DrawingPath = Read-Host "Chemin complet du .slddrw (ou nom seul si le fichier est dans le dossier courant)"
     } else {
         $DrawingPath = Read-Host "Enter the full path or basename of ONE .slddrw file"
     }

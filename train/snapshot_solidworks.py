@@ -1141,7 +1141,7 @@ def main() -> int:
     print("It contains business names, dimensions, notes and properties. Do not upload or send it.")
     print("Visual review is still required; the snapshot makes no visual verdicts or training labels.")
     if counts["new_references_left_open"]:
-        print("A newly loaded reference was not confirmed read-only or could not be closed; do not save it.")
+        print("A model reference was not confirmed read-only or remained open; another drawing may be using it. Do not save it.")
     if partial:
         print("Some API fields may be incomplete; report aggregate counts/status only, not the JSON contents.")
     return 0

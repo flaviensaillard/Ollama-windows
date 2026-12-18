@@ -154,9 +154,10 @@ Après `PILOT_OK`, la commande suivante lance une extraction brute d'**un seul**
 `.SLDDRW` (toujours un dessin à exactement une feuille) :
 
 ```powershell
-# SolidWorks 2023 doit rester lancé et visible. Fermer le dessin ciblé sans enregistrer.
+# Avant : fermer tous les documents SolidWorks (plans, pièces, assemblages) sans enregistrer.
+# Laisser l'application SolidWorks lancée et visible ; ne garder aucun autre document ouvert.
 .\train\pilot_solidworks.ps1 -Snapshot
-# Saisir localement le même chemin ou basename de .slddrw.
+# Saisir le chemin complet du .slddrw (le script est lancé depuis le dépôt).
 ```
 
 Le snapshot suit uniquement les références vues par SolidWorks ; il ne cherche
@@ -166,9 +167,11 @@ document et de feuille, puis propriétés/configuration, matière exposée par
 l'API, fonctions/features et équations du ou des modèles directs. Il vérifie
 chaque ouverture de modèle en lecture seule ; aucune source n'est enregistrée.
 Le script ferme le dessin qu'il a ouvert et seulement les références nouvelles
-confirmées en lecture seule, puis tente de restaurer le document actif. Si une
-référence n'est pas confirmée en lecture seule ou ne peut pas être fermée, il
-la laisse ouverte, l'indique, et il ne faut surtout pas l'enregistrer.
+confirmées en lecture seule, puis tente de restaurer le document actif. Une autre
+mise en plan ouverte peut utiliser la même pièce et empêcher sa fermeture : c'est
+pourquoi tous les documents SolidWorks doivent être fermés avant cet essai. Si une
+référence n'est pas confirmée en lecture seule ou ne peut pas être fermée, le script
+la laisse ouverte et l'indique ; ne l'enregistre pas et ne force pas sa fermeture.
 
 Le JSON riche est écrit uniquement sous
 `%LOCALAPPDATA%\AliceSolidWorksPilot\snapshots`. Il contient des noms,
