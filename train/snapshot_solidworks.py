@@ -37,6 +37,7 @@ SAFE_ERROR_CONTEXTS = frozenset({
     "GetDisplayDimensions", "annotation_type_1", "annotation_type_unknown",
     "feature_display_dimension", "sheet_property_source",
 })
+DEFAULT_CUSTOM_PROPERTY_VIEW_LABELS = frozenset({"default", "par defaut"})
 
 # Loaded only on Windows, after the launcher selected Alice's pywin32 runtime.
 win32_client = None
@@ -112,6 +113,12 @@ def as_string(value: Any) -> str | None:
     if isinstance(value, (int, float, bool)):
         return str(value)
     return None
+
+
+def is_default_custom_property_view(value: str) -> bool:
+    normalized = unicodedata.normalize("NFKD", value).casefold()
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char)).strip()
+    return normalized in DEFAULT_CUSTOM_PROPERTY_VIEW_LABELS
 
 
 def as_number(value: Any) -> float | None:
@@ -717,6 +724,34 @@ class SnapshotReader:
             result["status"] = "api_returned_values" if names else "api_returned_empty"
         return result
 
+    def resolve_default_sheet_property_source(self, result: dict,
+                                              views: list[dict]) -> dict:
+        """Resolve Default through the first drawing view, not an arbitrary model view."""
+        drawing_views = [view for view in views
+                         if view.get("is_sheet_format_view") is False]
+        if not drawing_views:
+            result["status"] = "default_drawing_view_missing"
+            return result
+
+        source_view = drawing_views[0]
+        result["source_view_id"] = source_view.get("view_id")
+        model_id = source_view.get("model_id")
+        if not model_id:
+            result["status"] = "source_view_has_no_model"
+            return result
+        configuration = source_view.get("referenced_configuration")
+        result["source_model_id"] = model_id
+        result["source_configuration"] = configuration
+        if not isinstance(configuration, str):
+            result["status"] = "source_configuration_unavailable"
+            return result
+
+        result["model_property_scope"] = (
+            f"model_configuration:{configuration}" if configuration else "model_document")
+        result["source_resolution_method"] = "default_first_drawing_view_in_chain"
+        result["status"] = "resolved_model_view"
+        return result
+
     def collect_sheet_property_source(self, drawing, sheet_name: str,
                                       views: list[dict], drawing_path: str) -> dict:
         """Resolve sheet-linked custom information through ISheet.CustomPropertyView.
@@ -726,7 +761,8 @@ class SnapshotReader:
         view and are read from that view's referenced model/configuration instead.
         """
         result = {"sheet_name": sheet_name, "status": "sheet_unavailable",
-                  "custom_property_view": None, "sheet_view_count": None,
+                  "custom_property_view": None, "custom_property_view_mode": None,
+                  "sheet_view_count": None,
                   "sheet_view_names_read": None, "sheet_view_name_match_count": None,
                   "source_view_id": None, "source_model_id": None,
                   "source_configuration": None, "model_property_scope": None}
@@ -749,6 +785,8 @@ class SnapshotReader:
             result["status"] = "custom_property_view_unexpected_type"
             return result
         result["custom_property_view"] = view_name
+        default_selection = is_default_custom_property_view(view_name)
+        result["custom_property_view_mode"] = "default" if default_selection else "named_view"
         if not view_name.strip():
             result["status"] = "custom_property_view_unset"
             return result
@@ -789,9 +827,15 @@ class SnapshotReader:
                 sheet_view_matches.append((sheet_view, matched_name))
         result["sheet_view_names_read"] = sheet_view_names_read
         result["sheet_view_name_match_count"] = len(sheet_view_matches)
+        if default_selection:
+            if sheet_view_matches:
+                result["status"] = "custom_property_view_default_name_collision"
+                return result
+            return self.resolve_default_sheet_property_source(result, views)
         if not sheet_view_matches:
             result["status"] = "custom_property_view_unmatched"
             return result
+        result["custom_property_view_mode"] = "named_view"
         if len(sheet_view_matches) != 1:
             result["status"] = "custom_property_view_ambiguous"
             return result

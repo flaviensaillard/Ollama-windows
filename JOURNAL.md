@@ -21,6 +21,24 @@
 
 ## Journal
 
+### 2026-12-15 — Sémantique API du choix « Par défaut » pour la feuille
+
+- La capture de l'utilisateur confirme le champ « Utiliser les valeurs de
+  propriété personnalisée pour le modèle montré dans : », réglé sur
+  « Par défaut » ; aucune modification du dessin n'est demandée.
+- La documentation SOLIDWORKS indique que `ISheet.CustomPropertyView` est le
+  nom de la vue source, et que « Par défaut » utilise les propriétés du modèle
+  de la première vue insérée. `IDrawingDoc.GetFirstView` renvoie d'abord la
+  vue de feuille ; son `GetNextView` est la première vue de dessin.
+- Le snapshot traite désormais `Default` et `Par défaut` comme ce choix spécial
+  et suit uniquement la première vue de dessin de la chaîne (pas `views[0]` de
+  `ISheet.GetViews`, ni une vue choisie arbitrairement). Si cette vue n'a pas
+  de référence modèle/configuration lisible, ou si le sentinel est aussi un nom
+  de vue réel, la source reste partielle.
+- Tests simulés : **35 OK** ; `py_compile` et `git diff --check` OK. Ce n'est
+  pas un essai COM réel ; il reste à valider sur Windows avec le snapshot
+  minimal et à ne partager que le statut/compteurs/diagnostic sûr, jamais le JSON.
+
 ### 2026-12-15 — Windows : dimensions rétablies, seul le source feuille reste ouvert
 
 - Essai Windows après `2993e2b` : toujours `SNAPSHOT_PARTIAL`, mais les
@@ -31,11 +49,11 @@
   collection de vues et leurs noms sont lisibles, mais qu'aucun nom retourné ne
   correspond à `ISheet.CustomPropertyView`. Il n'existe pas de rapprochement
   automatique suffisamment sûr ; aucun fallback vers une vue arbitraire.
-- Correction utilisateur : le champ « Vue de propriété personnalisée » n'existe
-  pas dans son interface. La demande de le chercher était une extrapolation
-  erronée du nom de la propriété API `CustomPropertyView` ; ne pas redemander
-  cette vérification UI. Le snapshot reste en lecture seule et ne demande ni
-  nom métier ni JSON.
+- Correction utilisateur : la capture montre bien le champ français « Utiliser
+  les valeurs de propriété personnalisée pour le modèle montré dans : » et
+  l'option « Par défaut ». L'affirmation précédente selon laquelle le champ
+  n'existait pas était erronée ; la question UI est résolue et rien n'est à
+  modifier dans le dessin. Ne demander ni nom métier ni JSON.
 
 ### 2026-12-15 — Lookup feuille sans correspondance ; éviter le re-parcours COM redondant
 
@@ -52,11 +70,11 @@
   que si `GetDisplayDimensions` a échoué ou laissé un problème non résolu.
   Notes et métadonnées d'annotations restent extraites ; le fallback demeure
   disponible quand la liste primaire est vide/incomplète.
-- Validation locale : **31 tests simulés OK**, `py_compile` et
-  `git diff --check` OK. Le nouvel essai Windows est nécessaire ; si le lookup
-  demeure à 0 correspondance, prochaine vérification locale : dans les propriétés
-  de la feuille, confirmer que `CustomPropertyView` désigne bien une vue du
-  dessin. Ne communiquer que le statut, les compteurs et la ligne agrégée sûre.
+- Validation locale à cette étape : **31 tests simulés OK**, `py_compile` et
+  `git diff --check` OK. La vérification UI suggérée à l'origine a ensuite été
+  satisfaite par la capture ci-dessus ; l'équivalence du choix « Par défaut »
+  est traitée dans l'entrée de journal plus récente. Ne communiquer que le
+  statut, les compteurs et la ligne agrégée sûre.
 
 ### 2026-12-15 — Nouvelle sonde COM : annotation spécifique et diagnostic du lookup feuille
 

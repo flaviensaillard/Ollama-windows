@@ -172,12 +172,22 @@ générales du dessin. `GetDisplayDimensions` est la source primaire des cotes ;
 le parcours des annotations ne sert de repli pour ces cotes que si cette source
 échoue ou reste incomplète, afin d'éviter une seconde lecture COM redondante.
 Les annotations et les notes restent parcourues. Pour les informations associées
-à une feuille, il rapproche `ISheet.CustomPropertyView` des vues réellement
-exposées par `ISheet.GetViews`,
+à une feuille, il rapproche
+[`ISheet.CustomPropertyView`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.html)
+des vues réellement exposées par
+[`ISheet.GetViews`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~GetViews.html),
 puis suit la vue vers le modèle et sa configuration ; le nom de feuille n'est
 pas passé comme nom de configuration. Une vue, configuration ou référence
-absente/ambiguë n'est pas devinée. Il relève aussi la matière exposée par l'API,
-les fonctions/features et les équations des modèles directs. Il vérifie chaque
+absente/ambiguë n'est pas devinée. Pour « Par défaut », il suit la première vue
+de dessin de la chaîne `GetFirstView`/`GetNextView` (après la vue de feuille).
+L'[aide des propriétés de feuille](https://help.solidworks.com/2025/english/solidworks/sldworks/HIDD_DRAWING1.htm)
+définit ce choix par le modèle de la première vue insérée ; la [doc de
+`GetFirstView`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDrawingDoc~GetFirstView.html)
+précise que le premier élément est la feuille et que le suivant est la première
+vue de dessin. Si cette première vue ne fournit pas un modèle ou une
+configuration lisible, le snapshot reste partiel ; il ne bascule pas sur une
+autre vue. Il relève aussi la matière exposée par l'API, les fonctions/features
+et les équations des modèles directs. Il vérifie chaque
 ouverture de modèle en lecture seule ; aucune source n'est enregistrée.
 Le script ferme le dessin qu'il a ouvert, puis vérifie à nouveau les documents
 SolidWorks présents par leur chemin complet. Il ne ferme qu'une référence nouvelle

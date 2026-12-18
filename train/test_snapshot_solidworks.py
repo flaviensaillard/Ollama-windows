@@ -480,6 +480,78 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(source["model_property_scope"], "model_configuration:Default")
         self.assertEqual(reader.errors, [])
 
+    def test_default_custom_property_view_uses_first_drawing_view_in_api_chain(self):
+        reader = snapshot.SnapshotReader()
+        source = reader.collect_sheet_property_source(
+            FakeDrawingWithSheet("Par défaut", [
+                FakeSheetView("Vue A"), FakeSheetView("Vue B"),
+            ]), "Sheet1", [
+                {"view_id": "sheet-0-view-000", "view_name": "Sheet1",
+                 "is_sheet_format_view": True, "model_id": None,
+                 "referenced_configuration": None},
+                {"view_id": "sheet-0-view-001", "view_name": "Vue A",
+                 "is_sheet_format_view": False, "model_id": "model-a",
+                 "referenced_configuration": "Config A"},
+                {"view_id": "sheet-0-view-002", "view_name": "Vue B",
+                 "is_sheet_format_view": False, "model_id": "model-b",
+                 "referenced_configuration": "Config B"},
+            ], "C:/private/sample.slddrw")
+        self.assertEqual(source["status"], "resolved_model_view")
+        self.assertEqual(source["custom_property_view_mode"], "default")
+        self.assertEqual(source["source_view_id"], "sheet-0-view-001")
+        self.assertEqual(source["source_model_id"], "model-a")
+        self.assertEqual(source["source_configuration"], "Config A")
+        self.assertEqual(source["model_property_scope"], "model_configuration:Config A")
+        self.assertEqual(source["source_resolution_method"],
+                         "default_first_drawing_view_in_chain")
+
+    def test_default_custom_property_view_does_not_confuse_a_named_default_view(self):
+        reader = snapshot.SnapshotReader()
+        source = reader.collect_sheet_property_source(
+            FakeDrawingWithSheet("Default", [FakeSheetView("Default")]), "Sheet1", [
+                {"view_id": "sheet-0-view-000", "is_sheet_format_view": True,
+                 "model_id": None, "referenced_configuration": None},
+                {"view_id": "sheet-0-view-001", "is_sheet_format_view": False,
+                 "model_id": "model-a", "referenced_configuration": "Config A"},
+            ], "C:/private/sample.slddrw")
+        self.assertEqual(source["status"], "custom_property_view_default_name_collision")
+        self.assertIsNone(source["source_view_id"])
+        self.assertIsNone(source["source_model_id"])
+
+    def test_default_custom_property_view_does_not_skip_unresolved_first_view(self):
+        reader = snapshot.SnapshotReader()
+        source = reader.collect_sheet_property_source(
+            FakeDrawingWithSheet("default", [FakeSheetView("Vue A"), FakeSheetView("Vue B")]),
+            "Sheet1", [
+                {"view_id": "sheet-0-view-000", "is_sheet_format_view": True,
+                 "model_id": None, "referenced_configuration": None},
+                {"view_id": "sheet-0-view-001", "is_sheet_format_view": False,
+                 "model_id": None, "referenced_configuration": None},
+                {"view_id": "sheet-0-view-002", "is_sheet_format_view": False,
+                 "model_id": "model-b", "referenced_configuration": "Config B"},
+            ], "C:/private/sample.slddrw")
+        self.assertEqual(source["status"], "source_view_has_no_model")
+        self.assertEqual(source["source_view_id"], "sheet-0-view-001")
+        self.assertIsNone(source["source_model_id"])
+        self.assertIsNone(source["model_property_scope"])
+
+    def test_default_custom_property_view_requires_first_view_configuration(self):
+        reader = snapshot.SnapshotReader()
+        source = reader.collect_sheet_property_source(
+            FakeDrawingWithSheet("default", [FakeSheetView("Vue A"), FakeSheetView("Vue B")]),
+            "Sheet1", [
+                {"view_id": "sheet-0-view-000", "is_sheet_format_view": True,
+                 "model_id": None, "referenced_configuration": None},
+                {"view_id": "sheet-0-view-001", "is_sheet_format_view": False,
+                 "model_id": "model-a", "referenced_configuration": None},
+                {"view_id": "sheet-0-view-002", "is_sheet_format_view": False,
+                 "model_id": "model-b", "referenced_configuration": "Config B"},
+            ], "C:/private/sample.slddrw")
+        self.assertEqual(source["status"], "source_configuration_unavailable")
+        self.assertEqual(source["source_view_id"], "sheet-0-view-001")
+        self.assertEqual(source["source_model_id"], "model-a")
+        self.assertIsNone(source["model_property_scope"])
+
     def test_sheet_getviews_attribute_error_retries_typed_interface(self):
         snapshot.win32_client = FakeWin32Client
         reader = snapshot.SnapshotReader()
