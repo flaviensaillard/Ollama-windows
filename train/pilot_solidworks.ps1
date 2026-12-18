@@ -13,6 +13,50 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Invoke-ComMethod {
+    param(
+        [Parameter(Mandatory = $true)] [object]$Target,
+        [Parameter(Mandatory = $true)] [string]$Name,
+        [object[]]$Arguments = @(),
+        [int[]]$ByRefIndexes = @()
+    )
+
+    # Use the .NET IDispatch InvokeMethod binder rather than PowerShell's COM
+    # member adapter. SolidWorks 2023 can return TYPE_E_ELEMENTNOTFOUND when
+    # that adapter asks its type library to enumerate methods like GetDocuments.
+    $flags = [System.Reflection.BindingFlags]::Public -bor
+             [System.Reflection.BindingFlags]::Instance -bor
+             [System.Reflection.BindingFlags]::InvokeMethod
+    $argsCopy = [object[]]$Arguments
+    if ($ByRefIndexes.Count -gt 0) {
+        $modifier = [System.Reflection.ParameterModifier]::new($argsCopy.Length)
+        foreach ($index in $ByRefIndexes) {
+            $modifier[$index] = $true
+        }
+        $modifiers = [System.Reflection.ParameterModifier[]]@($modifier)
+        return $Target.GetType().InvokeMember(
+            $Name, $flags, $null, $Target, $argsCopy, $modifiers,
+            [System.Globalization.CultureInfo]::InvariantCulture, $null
+        )
+    }
+    return $Target.GetType().InvokeMember(
+        $Name, $flags, $null, $Target, $argsCopy
+    )
+}
+
+function Get-ComProperty {
+    param(
+        [Parameter(Mandatory = $true)] [object]$Target,
+        [Parameter(Mandatory = $true)] [string]$Name
+    )
+    $flags = [System.Reflection.BindingFlags]::Public -bor
+             [System.Reflection.BindingFlags]::Instance -bor
+             [System.Reflection.BindingFlags]::GetProperty
+    return $Target.GetType().InvokeMember(
+        $Name, $flags, $null, $Target, [object[]]@()
+    )
+}
+
 function Get-PathId([string]$PathValue) {
     $normal = [System.IO.Path]::GetFullPath($PathValue).ToLowerInvariant()
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -26,14 +70,21 @@ function Get-PathId([string]$PathValue) {
 }
 
 function Find-OpenDocumentByPath($Application, [string]$TargetPath) {
-    # GetDocuments is more reliable through PowerShell's COM late binding than
-    # GetOpenDocumentByName on some SolidWorks/Windows combinations.
+    # Refuse to proceed if any open document cannot be inspected: otherwise an
+    # unsaved target could be mistaken for a new read-only open.
     $target = [System.IO.Path]::GetFullPath($TargetPath)
-    $documents = @($Application.GetDocuments())
+    try {
+        $documents = @(Invoke-ComMethod -Target $Application -Name "GetDocuments")
+    } catch {
+        throw ("GetDocuments via IDispatch failed: {0}" -f $_.Exception.Message)
+    }
     foreach ($openDocument in $documents) {
         if ($null -eq $openDocument) { continue }
-        $openPath = ""
-        try { $openPath = [string]$openDocument.GetPathName() } catch { continue }
+        try {
+            $openPath = [string](Invoke-ComMethod -Target $openDocument -Name "GetPathName")
+        } catch {
+            throw ("GetPathName via IDispatch failed: {0}" -f $_.Exception.Message)
+        }
         if ([string]::IsNullOrWhiteSpace($openPath)) { continue }
         try { $openPath = [System.IO.Path]::GetFullPath($openPath) } catch { continue }
         if ([string]::Equals($openPath, $target, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -88,9 +139,9 @@ if ($null -ne $existing) {
 
 $previousDoc = $null
 $previousTitle = ""
-try { $previousDoc = $swApp.ActiveDoc } catch {}
+try { $previousDoc = Get-ComProperty -Target $swApp -Name "ActiveDoc" } catch {}
 if ($null -ne $previousDoc) {
-    try { $previousTitle = [string]$previousDoc.GetTitle() } catch {}
+    try { $previousTitle = [string](Invoke-ComMethod -Target $previousDoc -Name "GetTitle") } catch {}
 }
 
 $doc = $null
@@ -104,7 +155,11 @@ try {
     # swDocumentTypes_e.swDocDRAWING = 3
     # swOpenDocOptions_Silent = 1; swOpenDocOptions_ReadOnly = 2; combined = 3.
     $openAttempted = $true
-    $doc = $swApp.OpenDoc6($DrawingPath, 3, 3, "", [ref]$errors, [ref]$warnings)
+    $openArgs = [object[]]@($DrawingPath, 3, 3, "", [int]0, [int]0)
+    $doc = Invoke-ComMethod -Target $swApp -Name "OpenDoc6" `
+        -Arguments $openArgs -ByRefIndexes ([int[]]@(4, 5))
+    $errors = [int]$openArgs[4]
+    $warnings = [int]$openArgs[5]
     if ($null -eq $doc) {
         try { $doc = Find-OpenDocumentByPath $swApp $DrawingPath } catch {}
     }
@@ -114,17 +169,17 @@ try {
     $openedByScript = $true
 
     $isReadOnly = $false
-    try { $isReadOnly = [bool]$doc.IsOpenedReadOnly() } catch {}
+    try { $isReadOnly = [bool](Invoke-ComMethod -Target $doc -Name "IsOpenedReadOnly") } catch {}
     if (-not $isReadOnly) {
         throw "SolidWorks did not confirm read-only mode; no drawing data was inspected."
     }
 
     $sheetCount = 0
-    try { $sheetCount = @($doc.GetSheetNames()).Count } catch {}
+    try { $sheetCount = @(Invoke-ComMethod -Target $doc -Name "GetSheetNames").Count } catch {}
 
     $views = @()
     $view = $null
-    try { $view = $doc.GetFirstView() } catch {}
+    try { $view = Invoke-ComMethod -Target $doc -Name "GetFirstView" } catch {}
     $viewIndex = 0
     while ($null -ne $view -and $viewIndex -lt 200) {
         $modelPath = ""
@@ -135,7 +190,7 @@ try {
 
         # Index zero is normally the sheet-format view, not a model view.
         if ($viewIndex -gt 0) {
-            try { $modelPath = [string]$view.GetReferencedModelName() } catch {}
+            try { $modelPath = [string](Invoke-ComMethod -Target $view -Name "GetReferencedModelName") } catch {}
             if (-not [string]::IsNullOrWhiteSpace($modelPath)) {
                 if (-not [System.IO.Path]::IsPathRooted($modelPath)) {
                     $modelPath = Join-Path (Split-Path -Parent $DrawingPath) $modelPath
@@ -144,7 +199,7 @@ try {
                 $modelId = Get-PathId $modelPath
                 $modelExists = Test-Path -LiteralPath $modelPath -PathType Leaf -ErrorAction SilentlyContinue
             }
-            try { $scale = [double]$view.ScaleDecimal } catch {}
+            try { $scale = [double](Get-ComProperty -Target $view -Name "ScaleDecimal") } catch {}
         }
 
         $views += [pscustomobject]@{
@@ -157,7 +212,7 @@ try {
         }
 
         $nextView = $null
-        try { $nextView = $view.GetNextView() } catch { break }
+        try { $nextView = Invoke-ComMethod -Target $view -Name "GetNextView" } catch { break }
         $view = $nextView
         $viewIndex++
     }
@@ -201,7 +256,7 @@ try {
     if ($openAttempted -and -not $openedByScript) {
         try {
             $candidate = Find-OpenDocumentByPath $swApp $DrawingPath
-            if ($null -ne $candidate -and [bool]$candidate.IsOpenedReadOnly()) {
+            if ($null -ne $candidate -and [bool](Invoke-ComMethod -Target $candidate -Name "IsOpenedReadOnly")) {
                 $doc = $candidate
                 $openedByScript = $true
             }
@@ -209,14 +264,15 @@ try {
     }
     if ($openedByScript -and $null -ne $doc) {
         try {
-            $title = [string]$doc.GetTitle()
-            $swApp.CloseDoc($title)
+            $title = [string](Invoke-ComMethod -Target $doc -Name "GetTitle")
+            Invoke-ComMethod -Target $swApp -Name "CloseDoc" -Arguments ([object[]]@($title)) | Out-Null
         } catch {}
     }
     if (-not [string]::IsNullOrWhiteSpace($previousTitle)) {
         try {
-            $activateErrors = 0
-            $swApp.ActivateDoc3($previousTitle, $false, 0, [ref]$activateErrors) | Out-Null
+            $activateArgs = [object[]]@($previousTitle, $false, 0, [int]0)
+            Invoke-ComMethod -Target $swApp -Name "ActivateDoc3" `
+                -Arguments $activateArgs -ByRefIndexes ([int[]]@(3)) | Out-Null
         } catch {}
     }
 }

@@ -17,6 +17,20 @@
 
 ## Journal
 
+### 2026-12-15 — Correctif sonde : TYPE_E_ELEMENTNOTFOUND sur l'adaptateur COM
+
+- Troisième essai utilisateur : le contrôle `GetDocuments` a échoué avec
+  `0x8002802B TYPE_E_ELEMENTNOTFOUND`, avant l'ouverture du dessin. Aucun
+  document n'a été ouvert ou modifié.
+- Les appels COM du pilote passent maintenant par `System.Type.InvokeMember`
+  avec `BindingFlags.InvokeMethod/GetProperty` (IDispatch explicite), au lieu
+  de l'adaptateur COM direct PowerShell, qui interrogeait une entrée de typelib
+  absente/incompatible. L'ouverture des documents est toujours interrompue si
+  l'énumération sûre ou la confirmation ReadOnly échoue.
+- Non testable sur le bac Linux ; nouvel essai Windows nécessaire. Si l'erreur
+  persiste, récupérer le message détaillé indiquant quelle méthode IDispatch
+  bloque et arrêter là plutôt que contourner les garde-fous.
+
 ### 2026-12-15 — Correctif sonde : énumération COM PowerShell
 
 - Deuxième essai utilisateur : le chemin a été résolu mais le contrôle
