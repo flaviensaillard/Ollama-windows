@@ -81,10 +81,11 @@ class FakeTolerance:
 class FakeDimension:
     FullName = "D1@Sketch1"
     Type = 0
+    SystemValue = 0.02
     Tolerance = FakeTolerance()
 
     def GetSystemValue2(self, configuration):
-        return 0.02
+        return 0.025
 
     def GetToleranceType(self):
         return 2
@@ -650,12 +651,32 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(display_dimension.text_calls, [1, 2, 3, 4])
         self.assertEqual(record["display_text_parts"]["prefix"], "Ø")
         self.assertEqual(record["display_text_part_states"]["suffix"], "api_returned_blank")
+        self.assertEqual(record["system_value"], 0.02)
+        self.assertEqual(record["system_value_api_state"], "api_returned_value")
+        self.assertEqual(record["system_value_api_source"], "IDimension.SystemValue")
         self.assertEqual(record["tolerance"]["status"], "api_returned_values")
         self.assertEqual(record["tolerance"]["tolerance_type_api"], 2)
         self.assertEqual(record["tolerance"]["minimum_dimension_api_value"], 0.0199)
         self.assertEqual(record["tolerance"]["maximum_dimension_api_value"], 0.0202)
         self.assertNotIn("GetMinValue", FakeDimension.Tolerance.flagged_members)
         self.assertNotIn("GetMaxValue", FakeDimension.Tolerance.flagged_members)
+
+    def test_dimension_nominal_falls_back_to_system_value2_when_property_is_unavailable(self):
+        class NoSystemValueProperty(FakeDimension):
+            @property
+            def SystemValue(self):
+                raise AttributeError("property is unavailable")
+
+        class FallbackDisplayDimension(FakeDisplayDimension):
+            def GetDimension2(self, index):
+                return NoSystemValueProperty()
+
+        reader = snapshot.SnapshotReader()
+        record = reader.dimension_record(
+            FallbackDisplayDimension(), "view-1", "test", "view:view-1")
+        self.assertEqual(record["system_value"], 0.025)
+        self.assertEqual(record["system_value_api_state"], "api_returned_value")
+        self.assertEqual(record["system_value_api_source"], "IDimension.GetSystemValue2")
 
     def test_dimension_tolerance_none_is_not_inferred_as_zero(self):
         class NoToleranceDimension(FakeDimension):
@@ -916,6 +937,18 @@ class SnapshotSemanticsTests(unittest.TestCase):
         diagnostics = snapshot.safe_partial_diagnostics(report)
         self.assertIn("dimension_tolerance_status", reasons)
         self.assertIn("dimension_tolerance_states_drawing_view=partial_api_error:1", diagnostics)
+
+    def test_all_zero_nominal_values_are_flagged_as_a_snapshot_warning(self):
+        dimensions = [{
+            "system_value": 0.0,
+            "system_value_api_state": "api_returned_value",
+            "tolerance": {"status": "api_returned_values"},
+        } for _ in range(5)]
+        report = {"drawing": {"views": [{"dimensions": dimensions}]}}
+        reasons = snapshot.partial_reasons(report)
+        diagnostics = snapshot.safe_partial_diagnostics(report)
+        self.assertIn("dimension_system_values_all_zero=5", reasons)
+        self.assertIn("dimension_system_values_all_zero=5", diagnostics)
 
     def test_partial_diagnostics_expose_only_aggregate_reason_codes(self):
         report = {

@@ -605,11 +605,36 @@ class SnapshotReader:
         self.flag(dimension, "IDimension", section)
 
         name, name_api = self.get_first_string(dimension, ("FullName", "Name"), section)
-        ok_value, system_value = self.call(dimension, "GetSystemValue2", configuration or "",
-                                           section=section, record_error=True)
-        if not ok_value:
-            self.note_dimension_issue(section, "api_error")
-        numeric_value = as_number(system_value) if ok_value else None
+        # Prefer the documented SystemValue property. GetSystemValue2 with an
+        # empty configuration returned 0.0 for every drawing dimension in a
+        # real v3 snapshot, so retain it only as an explicit fallback source.
+        ok_property, system_value = self.call(dimension, "SystemValue", section=section)
+        numeric_value = as_number(system_value) if ok_property else None
+        system_value_source = "IDimension.SystemValue" if numeric_value is not None else None
+        system_value_state = "api_returned_value" if numeric_value is not None else None
+        if numeric_value is None:
+            ok_fallback, fallback_value, dimension = self.call_interface_member(
+                dimension, "IDimension", "GetSystemValue2", configuration or "",
+                section=section, error_context=context,
+            )
+            fallback_numeric = as_number(fallback_value) if ok_fallback else None
+            if fallback_numeric is not None:
+                system_value = fallback_value
+                numeric_value = fallback_numeric
+                system_value_source = "IDimension.GetSystemValue2"
+                system_value_state = "api_returned_value"
+            elif not ok_fallback:
+                system_value = fallback_value
+                system_value_state = "api_error"
+                self.note_dimension_issue(section, "api_error")
+            elif fallback_value is None:
+                system_value = None
+                system_value_state = "api_returned_none"
+                self.note_dimension_issue(section, "api_returned_none")
+            else:
+                system_value = fallback_value
+                system_value_state = "api_returned_non_numeric"
+                self.note_dimension_issue(section, "api_returned_none")
         ok_ref, reference = self.call(dimension, "IsReference", section=section)
         reference_value = bool(reference) if ok_ref and reference is not None else None
         ok_type, dimension_type = self.call(dimension, "Type", section=section)
@@ -641,7 +666,8 @@ class SnapshotReader:
             "dimension_type_api": type_value,
             "system_value": numeric_value,
             "tolerance": tolerance,
-            "system_value_api_state": api_value_state(ok_value, system_value),
+            "system_value_api_state": system_value_state,
+            "system_value_api_source": system_value_source,
             "system_unit_note": "SolidWorks system units (length values are metres; angles are radians)",
             "is_reference": reference_value,
             "display_text_parts": text_parts,
@@ -1420,7 +1446,7 @@ def inspect_drawing(drawing_path: str) -> dict:
         else:
             raise RuntimeError("SolidWorks returned an unexpected sheet-list type")
         if len(sheet_names) != 1:
-            raise RuntimeError("Snapshot v3 accepts exactly one sheet; no snapshot was inspected")
+            raise RuntimeError("Snapshot v4 accepts exactly one sheet; no snapshot was inspected")
         sheet_name = sheet_names[0]
 
         # Snapshot only the views directly in this drawing; never search the folder
@@ -1553,7 +1579,7 @@ def inspect_drawing(drawing_path: str) -> dict:
             reader.truncations.append("extraction_error_detail_limit")
         drawing_material_api = []
         report = {
-            "schema": "alice-solidworks-local-snapshot-v3",
+            "schema": "alice-solidworks-local-snapshot-v4",
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "status": "unreviewed_local_snapshot",
             "drawing": {
@@ -1666,6 +1692,14 @@ def partial_reasons(report: dict) -> list[str]:
             or dimension["tolerance"].get("status") != "api_returned_values"
             for dimension in drawing_dimensions):
         reasons.append("dimension_tolerance_status")
+    if len(drawing_dimensions) >= 5 and all(
+            dimension.get("system_value_api_state") == "api_returned_value"
+            and isinstance(dimension.get("system_value"), (int, float))
+            and not isinstance(dimension.get("system_value"), bool)
+            and math.isfinite(float(dimension["system_value"]))
+            and float(dimension["system_value"]) == 0.0
+            for dimension in drawing_dimensions):
+        reasons.append(f"dimension_system_values_all_zero={len(drawing_dimensions)}")
     if any(view.get("notes_status") in invalid_view_statuses for view in views):
         reasons.append("note_status")
     if any(view.get("annotations_status") in invalid_view_statuses for view in views):

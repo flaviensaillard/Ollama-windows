@@ -171,24 +171,27 @@ les vues/échelles, cotes et fragments de texte, notes/annotations et propriét�
 générales du dessin. `GetDisplayDimensions` est la source primaire des cotes ;
 le parcours des annotations ne sert de repli pour ces cotes que si cette source
 échoue ou reste incomplète, afin d'éviter une seconde lecture COM redondante.
-Les annotations et les notes restent parcourues. Le schéma v3 tente, pour chaque
-cote, de lire en lecture seule le type (`IDimension.GetToleranceType`) et les
-valeurs absolues minimale/maximale (`IDimension.Tolerance` →
+Les annotations et les notes restent parcourues. Le schéma v4 lit en lecture
+seule le nominal par la propriété `IDimension.SystemValue`, et ne tente
+`GetSystemValue2(configuration)` qu’en repli si cette propriété est indisponible ;
+la source retenue est enregistrée. Ce changement répond au snapshot v3 réel, où
+`GetSystemValue2("")` a renvoyé `0.0` avec un état API pourtant valide ; une valeur
+retournée par l’API n’est donc pas, à elle seule, une preuve de nominal exploitable.
+Le schéma v4 relève aussi le type
+(`IDimension.GetToleranceType`) et les extrema absolus (`IDimension.Tolerance` →
 `ITolerance.GetMinValue` / `GetMaxValue`). En liaison pywin32 tardive, ces deux
-membres sont lus comme propriétés sans argument, pas forcés comme méthodes. Ils
+membres sont des propriétés sans argument, pas des méthodes forcées. Ils
 représentent les extrêmes complets de la cote, **pas** les écarts inférieur et
 supérieur par rapport au nominal. Les nombres restent dans les unités système
 SolidWorks (mètres pour les longueurs, radians pour les angles) ; aucun code
 d’énumération n’est traduit, aucune norme n’est appliquée et aucune valeur
-absente n’est remplacée par zéro. Les états d’API sont conservés. Le premier essai
-réel v2 a retourné `AttributeError` pour `GetLowerTolValue` / `GetUpperTolValue`
-sur les cotes de dessin et de modèle : il ne valide donc aucune tolérance. Lors
-du nouvel essai COM v3, les diagnostics d’erreur de tolérance ont disparu et
-aucune cote du dessin n’est signalée avec un état de tolérance incomplet ; cela
-valide l’accès aux extrema API pour ce cas, pas leur interprétation ni leur
-conformité. Le snapshot reste `SNAPSHOT_PARTIAL` à cause d’un `GetText` en erreur,
-qui peut laisser le texte de cote incomplet ; un statut partiel n’est pas un
-verdict sur le dessin.
+absente n’est remplacée par zéro. Les états et sources d’API sont conservés.
+Le premier essai réel v2 avait retourné `AttributeError` pour
+`GetLowerTolValue` / `GetUpperTolValue`. Le nouvel essai v3 a fait disparaître
+ces erreurs de tolérance, mais ses nominaux tous nuls empêchent d’exploiter ou de
+comparer les extrema. La seule erreur v3 restante est un `GetText` qui peut
+laisser le texte de cote incomplet ; un statut partiel n’est pas un verdict sur
+le dessin. La source nominale v4 doit encore être validée en COM sur Windows.
 
 Pour les informations associées à une feuille, il rapproche
 [`ISheet.CustomPropertyView`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.html)
