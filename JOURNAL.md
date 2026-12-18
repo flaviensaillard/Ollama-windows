@@ -17,6 +17,30 @@
 
 ## Journal
 
+### 2026-12-15 — Snapshot local v1 des cotes, annotations, propriétés et features
+
+- Ajout de `train/snapshot_solidworks.py`, de son test unitaire, et du mode
+  `-Snapshot` au lanceur `train/pilot_solidworks.ps1`. `.gitignore` exclut aussi
+  les caches Python. V1 n'accepte qu'un dessin à une feuille ; suit
+  uniquement ses références directes, sans scan de dossier ni recherche de
+  pièce homonyme. Chaque dessin/modèle inspecté doit être confirmé en lecture
+  seule ; aucune sauvegarde n'est appelée. Les nouveaux documents ne sont
+  fermés que si la lecture seule est confirmée ; documents préexistants préservés.
+- Le JSON local contient les références de vues, échelles, valeurs/textes de
+  cotes, notes/annotations, propriétés document/feuille/configuration, données
+  matière exposées par l'API, feature tree et équations. Il contient des données
+  métier — emplacement `%LOCALAPPDATA%\AliceSolidWorksPilot\snapshots`,
+  à ne pas partager/téléverser. Hachages de fichier avant/après pour vérifier
+  l'absence de changement ; aucun chemin source brut sérialisé.
+- Aucune interprétation visuelle ni label automatique : axes, Ø/longueurs,
+  filetages/profondeurs, hachures et matière du cartouche restent à valider sur
+  captures de vues réelles. API matière manquante/vide ≠ cartouche blanc ;
+  traitement/finition vides ne sont pas signalés.
+- Tests déjà passés ici : compilation en mémoire et 8 tests unitaires purs ;
+  `git diff --cached --check` passe. Le COM SolidWorks et le parseur PowerShell
+  5.1 ne sont pas disponibles ici ; exécution Windows requise avant de déclarer
+  l'extraction fonctionnelle.
+
 ### 2026-12-15 — Première sonde pywin32 réussie sur SolidWorks 2023 SP5
 
 - Résultat utilisateur `PILOT_OK` : `Opened read-only: True`; 1 feuille;

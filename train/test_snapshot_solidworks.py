@@ -1,0 +1,270 @@
+"""Pure tests for snapshot semantics; no SolidWorks or Windows COM is required."""
+from __future__ import annotations
+
+import unittest
+
+import snapshot_solidworks as snapshot
+
+
+class FakeCpm:
+    def __init__(self, values):
+        self.values = values
+
+    def GetNames(self):
+        return tuple(self.values)
+
+    def Get3(self, name, use_cached, raw, resolved):
+        return self.values[name]
+
+
+class FakeExtension:
+    def __init__(self, scopes):
+        self.scopes = scopes
+
+    def CustomPropertyManager(self, scope):
+        return self.scopes.get(scope)
+
+
+class FakeDocument:
+    def __init__(self, scopes):
+        self.Extension = FakeExtension(scopes)
+
+
+def fake_sw_get(obj, member, *args):
+    value = getattr(obj, member)
+    return value(*args) if callable(value) else value
+
+
+class FakeTypeInfo:
+    @staticmethod
+    def flag_methods(*args, **kwargs):
+        return 0
+
+    @staticmethod
+    def flag_doc(*args, **kwargs):
+        return 0
+
+
+class FakeNote:
+    def GetText(self):
+        return "M6 x 12 prof. 8"
+
+
+class FakePosition:
+    def GetPosition(self):
+        return (0.01, 0.02, 0.0)
+
+
+class FakeDimension:
+    FullName = "D1@Sketch1"
+    Type = 0
+
+    def GetSystemValue2(self, configuration):
+        return 0.02
+
+    def IsReference(self):
+        return False
+
+
+class FakeDisplayDimension:
+    def GetDimension2(self, index):
+        return FakeDimension()
+
+    def GetText(self):
+        return "Ø20"
+
+    def GetAnnotation(self):
+        return FakePosition()
+
+
+class FakeAnnotation:
+    def __init__(self, annotation_type, specific, next_annotation=None):
+        self.annotation_type = annotation_type
+        self.specific = specific
+        self.next_annotation = next_annotation
+
+    def GetType(self):
+        return self.annotation_type
+
+    def GetTypeName2(self):
+        return "Dimension" if self.annotation_type == 1 else "Note"
+
+    def GetSpecificAnnotation(self):
+        return self.specific
+
+    def GetPosition(self):
+        return (0.01, 0.02, 0.0)
+
+    def GetNext2(self):
+        return self.next_annotation
+
+
+class FakeView:
+    Type = 7
+    ScaleDecimal = 1.0
+
+    def GetName2(self):
+        return "Vue de face"
+
+    def GetVisible(self):
+        return True
+
+    def ReferencedDocument(self):
+        return None
+
+    def GetReferencedModelName(self):
+        return ""
+
+    def ReferencedConfiguration(self):
+        return ""
+
+    def GetDisplayDimensions(self):
+        return (FakeDisplayDimension(),)
+
+    def GetNotes(self):
+        return (FakeNote(),)
+
+    def GetFirstAnnotation2(self):
+        return None
+
+    def GetNextView(self):
+        return None
+
+
+class FakeDrawing:
+    def GetFirstView(self):
+        return FakeView()
+
+
+class FakeFeature:
+    Name = "Extrusion1"
+
+    def GetTypeName2(self):
+        return "Boss"
+
+    def IsSuppressed(self):
+        return False
+
+    def GetFirstDisplayDimension(self):
+        return FakeDisplayDimension()
+
+    def GetFirstSubFeature(self):
+        return None
+
+    def GetNextFeature(self):
+        return None
+
+
+class FakePart:
+    FirstFeature = FakeFeature()
+
+    def GetType(self):
+        return 1
+
+
+class FakeAnnotationOnlyView(FakeView):
+    def GetDisplayDimensions(self):
+        raise AttributeError("GetDisplayDimensions unavailable")
+
+    def GetNotes(self):
+        raise AttributeError("GetNotes unavailable")
+
+    def GetFirstAnnotation2(self):
+        note = FakeAnnotation(2, FakeNote())
+        dimension = FakeAnnotation(1, FakeDisplayDimension(), note)
+        return dimension
+
+
+class FakeAnnotationOnlyDrawing:
+    def GetFirstView(self):
+        return FakeAnnotationOnlyView()
+
+
+class SnapshotSemanticsTests(unittest.TestCase):
+    def setUp(self):
+        self.old_sw_get = snapshot.sw_get
+        self.old_typeinfo = snapshot.typeinfo
+        snapshot.sw_get = fake_sw_get
+        snapshot.typeinfo = FakeTypeInfo
+
+    def tearDown(self):
+        snapshot.sw_get = self.old_sw_get
+        snapshot.typeinfo = self.old_typeinfo
+
+    def test_get3_blank_is_not_a_visual_blank_cartouche(self):
+        prop = snapshot.property_payload("Matériau", (1, "", ""), "drawing_sheet:Sheet1")
+        self.assertEqual(prop["state"], "api_returned_blank")
+        evidence = snapshot.material_evidence(
+            [{"properties": [prop]}],
+            [{"configuration": "Default", "state": "api_returned_blank"}],
+        )
+        self.assertEqual(evidence["cartouche_visual_status"], "not_captured")
+        self.assertEqual(evidence["custom_property_matches"][0]["property_name"], "Matériau")
+        self.assertIn("not evidence", evidence["interpretation"])
+        non_material = snapshot.material_evidence(
+            [{"properties": [{"name": "Format", "scope": "drawing", "state": "api_returned_value"}]}],
+            [],
+        )
+        self.assertEqual(non_material["custom_property_matches"], [])
+
+    def test_get3_keeps_raw_and_resolved_values_separate(self):
+        prop = snapshot.property_payload("Matière", (0, "SW-Matériau@Default", "POM-C"), "model")
+        self.assertEqual(prop["raw_value"], "SW-Matériau@Default")
+        self.assertEqual(prop["resolved_value"], "POM-C")
+        self.assertEqual(prop["get3_result_code"], 0)
+        self.assertEqual(prop["state"], "api_returned_value")
+
+    def test_property_scope_reports_names_and_values_without_inference(self):
+        cpm = FakeCpm({"Treatment": (1, "", "")})
+        doc = FakeDocument({"": cpm})
+        result = snapshot.SnapshotReader().collect_property_scope(doc, "", "drawing_document")
+        self.assertEqual(result["status"], "api_returned_values")
+        self.assertEqual(result["properties"][0]["name"], "Treatment")
+        self.assertEqual(result["properties"][0]["state"], "api_returned_blank")
+
+    def test_missing_property_manager_is_not_reported_as_empty(self):
+        doc = FakeDocument({})
+        result = snapshot.SnapshotReader().collect_property_scope(doc, "Sheet1", "sheet")
+        self.assertEqual(result["status"], "property_manager_unavailable")
+        self.assertEqual(result["properties"], [])
+
+    def test_sequence_and_numeric_helpers(self):
+        self.assertEqual(snapshot.sequence_items(("a", "b")), (True, ["a", "b"]))
+        self.assertEqual(snapshot.as_number((1, 0.25)), 1.0)
+        self.assertIsNone(snapshot.as_number(True))
+
+    def test_view_chain_preserves_dimension_text_and_note_provenance(self):
+        views, references, status = snapshot.collect_view_chain(
+            snapshot.SnapshotReader(), FakeDrawing(), "Sheet1", "C:/private/sample.slddrw"
+        )
+        self.assertEqual(status, "api_returned_values")
+        self.assertEqual(references, {})
+        self.assertEqual(len(views), 1)
+        self.assertEqual(views[0]["dimensions"][0]["display_text"], "Ø20")
+        self.assertEqual(views[0]["dimensions"][0]["view_id"], "sheet-0-view-000")
+        self.assertEqual(views[0]["notes"][0]["text"], "M6 x 12 prof. 8")
+        self.assertEqual(views[0]["notes"][0]["source_methods"], ["GetNotes"])
+
+    def test_annotation_traversal_is_a_fallback_for_dimensions_and_notes(self):
+        views, _, status = snapshot.collect_view_chain(
+            snapshot.SnapshotReader(), FakeAnnotationOnlyDrawing(), "Sheet1",
+            "C:/private/sample.slddrw",
+        )
+        self.assertEqual(status, "api_returned_values")
+        self.assertEqual(views[0]["dimensions_status"], "annotation_fallback")
+        self.assertEqual(views[0]["dimensions"][0]["display_text"], "Ø20")
+        self.assertEqual(views[0]["notes"][0]["text"], "M6 x 12 prof. 8")
+        self.assertEqual(views[0]["annotations_status"], "api_returned_values")
+
+    def test_feature_dimensions_keep_configuration_and_feature_identity(self):
+        tree = snapshot.SnapshotReader().collect_features(FakePart(), "Default")
+        self.assertEqual(tree["status"], "api_returned_values")
+        self.assertEqual(tree["configuration"], "Default")
+        dimension = tree["features"][0]["dimensions"][0]
+        self.assertEqual(dimension["configuration"], "Default")
+        self.assertEqual(dimension["feature_id"], "feature-0001")
+        self.assertNotIn("view_id", dimension)
+
+
+if __name__ == "__main__":
+    unittest.main()

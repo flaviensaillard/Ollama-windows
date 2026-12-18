@@ -103,10 +103,13 @@ entre dessin et modèle perd une partie de cette vérité terrain.
 
 ### B. Pilote en lecture seule sur un petit échantillon
 
-Choisir environ 10–20 dossiers/cas représentatifs, idéalement avec les liens
-entre dessin, pièce et assemblage. Nous préparerons un extracteur local qui
-ne modifie ni n'enregistre les documents sources. Selon le document, il pourra
-exporter dans un dossier distinct des JSON/CSV contenant notamment :
+Ne pas passer directement à 10–20 dossiers : commencer par **un seul dessin
+à une feuille**, celui dont le pilote de références a déjà réussi. Le snapshot
+v1 ci-dessous ne parcourt aucun dossier et n'ouvre que les références directes
+réellement exposées par ses vues. Après examen des compteurs et de la couverture
+API, on décidera s'il faut compléter l'extraction avant d'élargir l'échantillon.
+
+À terme, l'extracteur local pourra réunir dans des JSON/CSV :
 
 - feuilles, vues, échelles, annotations, cotes et propriétés/cartouche du dessin ;
 - références vers le modèle, configurations, matière et propriétés de pièce ;
@@ -145,9 +148,46 @@ présence des références — sans chemin, nom, dimension ni texte de plan. Ne 
 téléverser ce JSON. Le premier essai porte sur un dessin à une feuille ; la
 sonde ne prétend pas encore couvrir toutes les feuilles.
 
-Si SolidWorks ne confirme pas le mode lecture seule ou si l'ouverture échoue,
-le script s'arrête sans lire les données et ne doit pas être contourné ; on
-corrigera la compatibilité avant d'élargir le pilote.
+#### Snapshot local du dessin et de ses références directes
+
+Après `PILOT_OK`, la commande suivante lance une extraction brute d'**un seul**
+`.SLDDRW` (toujours un dessin à exactement une feuille) :
+
+```powershell
+# SolidWorks 2023 doit rester lancé et visible. Fermer le dessin ciblé sans enregistrer.
+.\train\pilot_solidworks.ps1 -Snapshot
+# Saisir localement le même chemin ou basename de .slddrw.
+```
+
+Le snapshot suit uniquement les références vues par SolidWorks ; il ne cherche
+pas un fichier homonyme et ne scanne pas le dossier plat. Il tente d'extraire
+les vues/échelles, cotes et textes affichés, notes/annotations, propriétés de
+document et de feuille, puis propriétés/configuration, matière exposée par
+l'API, fonctions/features et équations du ou des modèles directs. Il vérifie
+chaque ouverture de modèle en lecture seule ; aucune source n'est enregistrée.
+Le script ferme le dessin qu'il a ouvert et seulement les références nouvelles
+confirmées en lecture seule, puis tente de restaurer le document actif. Si une
+référence n'est pas confirmée en lecture seule ou ne peut pas être fermée, il
+la laisse ouverte, l'indique, et il ne faut surtout pas l'enregistrer.
+
+Le JSON riche est écrit uniquement sous
+`%LOCALAPPDATA%\AliceSolidWorksPilot\snapshots`. Il contient des noms,
+textes métier, cotes, fonctions et propriétés : **ne pas l'envoyer ici, dans
+Drive, dans Colab ni dans le dépôt**. La console n'affiche que des compteurs.
+Tu peux me communiquer uniquement la ligne `SNAPSHOT_WRITTEN` ou
+`SNAPSHOT_PARTIAL` et les compteurs, sans nom ni chemin privé.
+
+Ce snapshot n'est ni un audit visuel ni un dataset. Il ne tranche pas la présence
+d'axes, le sens des hachures, les symboles Ø/longueur, les profondeurs de
+filetage ou l'absence de défaut. Ces verdicts restent liés à une capture de la
+vue réelle. Une matière absente ou vide dans l'API n'est **jamais** interprétée
+comme un cartouche blanc ; traitement/finition vide reste normal. Les captures
+et la validation humaine viendront après contrôle de cette extraction.
+
+Si SolidWorks ne confirme pas le mode lecture seule, si le nombre de feuilles
+n'est pas confirmé à un, ou si l'ouverture échoue, le script s'arrête sans
+inspecter les données et ne doit pas être contourné ; on corrigera avant
+d'élargir le pilote.
 
 ### C. Étiquettes fiables et banc tenu à l'écart
 

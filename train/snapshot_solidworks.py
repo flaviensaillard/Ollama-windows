@@ -1,0 +1,1151 @@
+#!/usr/bin/env python
+"""Local, read-only snapshot of one SolidWorks drawing and direct references.
+
+This is an extraction aid, not a validated dataset or a visual audit. It never
+saves a source document and writes business data only under LOCALAPPDATA.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import sys
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+SIDECAR = ROOT / "Millwright" / "sidecar"
+MAX_VIEW_CHAIN = 200
+MAX_MODEL_REFERENCES = 10
+MAX_FEATURES = 5000
+MAX_DIMENSIONS_PER_DOCUMENT = 10000
+MAX_ANNOTATIONS_PER_VIEW = 5000
+MAX_EQUATIONS = 2000
+
+# Loaded only on Windows, after the launcher selected Alice's pywin32 runtime.
+win32_client = None
+typeinfo = None
+sw_get = None
+ComExecutor = None
+_byref_int = None
+
+
+def load_sidecar() -> None:
+    global win32_client, typeinfo, sw_get, ComExecutor, _byref_int
+    if not (SIDECAR / "sw_agent").is_dir():
+        raise RuntimeError("Alice's Millwright/sidecar/sw_agent was not found beside this repository")
+    if str(SIDECAR) not in sys.path:
+        sys.path.insert(0, str(SIDECAR))
+    import win32com.client as _win32_client  # type: ignore
+    from sw_agent import typeinfo as _typeinfo
+    from sw_agent.bridge import sw_get as _sw_get
+    from sw_agent.com_executor import ComExecutor as _ComExecutor
+    from sw_agent.verify import _byref_int as _byref_int_impl
+
+    win32_client = _win32_client
+    typeinfo = _typeinfo
+    sw_get = _sw_get
+    ComExecutor = _ComExecutor
+    _byref_int = _byref_int_impl
+
+
+def path_id(value: str) -> str:
+    normalized = os.path.normcase(os.path.abspath(value))
+    return hashlib.sha256(normalized.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def file_sha256(value: str) -> str | None:
+    digest = hashlib.sha256()
+    try:
+        with open(value, "rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def same_path(left: str, right: str) -> bool:
+    try:
+        return os.path.normcase(os.path.abspath(left)) == os.path.normcase(os.path.abspath(right))
+    except (OSError, ValueError):
+        return False
+
+
+def sequence_items(value: Any) -> tuple[bool, list[Any]]:
+    """Return (is_collection, items); COM arrays normally arrive as tuples."""
+    if value is None:
+        return True, []
+    if isinstance(value, (list, tuple)):
+        return True, list(value)
+    if isinstance(value, (str, bytes, bytearray)):
+        return False, [value]
+    try:
+        return True, list(value)
+    except Exception:  # noqa: BLE001 — COM arrays can raise pywin32-specific errors.
+        return False, [value]
+
+
+def as_string(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    if isinstance(value, (int, float, bool)):
+        return str(value)
+    return None
+
+
+def as_number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) and math.isfinite(float(value)):
+        return float(value)
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            number = as_number(item)
+            if number is not None:
+                return number
+    return None
+
+
+def api_value_state(ok: bool, value: Any) -> str:
+    if not ok:
+        return "api_error"
+    if value is None:
+        return "api_returned_none"
+    text = as_string(value)
+    if text is None:
+        return "api_returned_non_text"
+    return "api_returned_blank" if text == "" else "api_returned_value"
+
+
+def property_payload(name: str, result: Any, scope: str) -> dict:
+    """Preserve Get3 raw/resolved values without treating blanks as visual facts."""
+    entry = {"name": name, "scope": scope, "state": "api_returned_unexpected_shape",
+             "get3_result_code": None, "raw_value": None, "resolved_value": None}
+    if isinstance(result, (list, tuple)) and len(result) >= 3:
+        result_code = result[0]
+        raw = as_string(result[-2])
+        resolved = as_string(result[-1])
+        entry.update({"state": "api_returned_blank" if not (raw or resolved)
+                      else "api_returned_value",
+                      "get3_result_code": (result_code if isinstance(result_code, (int, float, bool))
+                                           else as_string(result_code)),
+                      "raw_value": raw, "resolved_value": resolved})
+    elif isinstance(result, str):
+        entry.update({"state": "api_returned_blank" if result == "" else "api_returned_value",
+                      "raw_value": result, "resolved_value": result})
+    return entry
+
+
+def material_evidence(property_scopes: list[dict], model_api: list[dict]) -> dict:
+    """Report API evidence only; no API result can establish a blank cartouche."""
+    matches = []
+    for scope in property_scopes:
+        for item in scope.get("properties", []):
+            key = str(item.get("name", ""))
+            normalized = unicodedata.normalize("NFKD", key).encode("ascii", "ignore").decode().casefold()
+            if ("material" in normalized or "materiau" in normalized or "matiere" in normalized
+                    or "stoff" in normalized or normalized.strip() == "mat"):
+                matches.append({"scope": item.get("scope"), "property_name": key,
+                                "api_state": item.get("state")})
+    return {
+        "custom_property_matches": matches,
+        "model_api_results": model_api,
+        "cartouche_visual_status": "not_captured",
+        "interpretation": (
+            "API absence or API blank is not evidence that the drawing cartouche is blank. "
+            "Read material from a capture of the cartouche before labeling it."
+        ),
+    }
+
+
+def open_docs(app) -> list:
+    typeinfo.flag_methods(app, "ISldWorks")
+    result = sw_get(app, "GetDocuments")
+    if result is None:
+        return []
+    if isinstance(result, (list, tuple)):
+        return list(result)
+    return [result]
+
+
+def document_path(doc) -> str:
+    if doc is None:
+        return ""
+    try:
+        typeinfo.flag_methods(doc, "IModelDoc2")
+    except Exception:  # noqa: BLE001
+        pass
+    return str(sw_get(doc, "GetPathName") or "")
+
+
+def document_title(doc) -> str:
+    if doc is None:
+        return ""
+    try:
+        return str(sw_get(doc, "GetTitle") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+class SnapshotReader:
+    """Thin, defensive reader around Alice's pywin32/STA bridge."""
+
+    def __init__(self) -> None:
+        self.errors: list[dict] = []
+        self._error_keys: set[tuple[str, str, str]] = set()
+        self.truncations: list[str] = []
+
+    def note_error(self, section: str, member: str, exc: Exception) -> None:
+        key = (section, member, type(exc).__name__)
+        if key in self._error_keys:
+            return
+        self._error_keys.add(key)
+        if len(self.errors) < 200:
+            self.errors.append({"section": section, "api_member": member,
+                                "exception_type": type(exc).__name__})
+
+    def call(self, obj, member: str, *args, section: str = "COM",
+             record_error: bool = False) -> tuple[bool, Any]:
+        try:
+            return True, sw_get(obj, member, *args)
+        except Exception as exc:  # noqa: BLE001
+            if record_error:
+                self.note_error(section, member, exc)
+            return False, None
+
+    def flag(self, obj, interface: str, section: str) -> None:
+        try:
+            typeinfo.flag_methods(obj, interface)
+        except Exception as exc:  # noqa: BLE001
+            self.note_error(section, f"flag_methods:{interface}", exc)
+
+    def get_first_string(self, obj, members: tuple[str, ...], section: str) -> tuple[str | None, str | None]:
+        for member in members:
+            ok, value = self.call(obj, member, section=section)
+            text = as_string(value) if ok else None
+            if text:
+                return text, member
+        return None, None
+
+    def position(self, obj, section: str) -> list[float] | None:
+        ok, value = self.call(obj, "GetPosition", section=section)
+        if not ok or value is None:
+            return None
+        if not isinstance(value, (list, tuple)) or len(value) < 2:
+            return None
+        numbers = [as_number(value[0]), as_number(value[1])]
+        if any(number is None for number in numbers):
+            return None
+        return [float(numbers[0]), float(numbers[1])]
+
+    def add_unique(self, records: list[dict], record: dict, identity_fields: tuple[str, ...]) -> None:
+        identity = tuple(record.get(field) for field in identity_fields)
+        for existing in records:
+            if tuple(existing.get(field) for field in identity_fields) == identity:
+                sources = set(existing.get("source_methods", []))
+                sources.update(record.get("source_methods", []))
+                if sources:
+                    existing["source_methods"] = sorted(sources)
+                for key, value in record.items():
+                    if key == "source_methods":
+                        continue
+                    if existing.get(key) in (None, "", []) and value not in (None, "", []):
+                        existing[key] = value
+                return
+        records.append(record)
+
+    def add_dimension_unique(self, records: list[dict], record: dict) -> None:
+        identity_fields = ("view_id", "dimension_name", "system_value", "display_text")
+        self.add_unique(records, record, identity_fields)
+
+    def dimension_record(self, display_dimension, view_id: str, source: str,
+                         section: str, configuration: str | None = None) -> dict | None:
+        if display_dimension is None:
+            return None
+        self.flag(display_dimension, "IDisplayDimension", section)
+        ok, dimension = self.call(display_dimension, "GetDimension2", 0, section=section)
+        if not ok or dimension is None:
+            ok_fallback, fallback = self.call(display_dimension, "GetDimension", section=section)
+            if ok_fallback and fallback is not None:
+                dimension = fallback
+        if dimension is None:
+            self.note_error(section, "GetDimension2/GetDimension", RuntimeError("dimension unavailable"))
+            return None
+        self.flag(dimension, "IDimension", section)
+
+        name, name_api = self.get_first_string(dimension, ("FullName", "Name"), section)
+        ok_value, system_value = self.call(dimension, "GetSystemValue2", configuration or "",
+                                           section=section, record_error=True)
+        numeric_value = as_number(system_value) if ok_value else None
+        ok_ref, reference = self.call(dimension, "IsReference", section=section)
+        reference_value = bool(reference) if ok_ref and reference is not None else None
+        ok_type, dimension_type = self.call(dimension, "Type", section=section)
+        if not ok_type:
+            ok_type, dimension_type = self.call(dimension, "GetType", section=section)
+        type_value = (int(dimension_type) if isinstance(dimension_type, (int, float))
+                      and not isinstance(dimension_type, bool) else as_string(dimension_type)) if ok_type else None
+
+        ok_text, display_text = self.call(display_dimension, "GetText", section=section,
+                                          record_error=True)
+        text_value = as_string(display_text) if ok_text else None
+        text_state = api_value_state(ok_text, display_text)
+        annotation = None
+        ok_ann, candidate = self.call(display_dimension, "GetAnnotation", section=section)
+        if ok_ann and candidate is not None:
+            annotation = candidate
+        position = self.position(annotation, section) if annotation is not None else None
+
+        return {
+            "view_id": view_id,
+            "configuration": configuration,
+            "dimension_name": name,
+            "dimension_name_api": name_api,
+            "dimension_type_api": type_value,
+            "system_value": numeric_value,
+            "system_value_api_state": api_value_state(ok_value, system_value),
+            "system_unit_note": "SolidWorks system units (length values are metres; angles are radians)",
+            "is_reference": reference_value,
+            "display_text": text_value,
+            "display_text_api_state": text_state,
+            "position_system_units": position,
+            "source_methods": [source],
+        }
+
+    def collect_dimensions(self, view, view_id: str, section: str,
+                           configuration: str | None = None) -> tuple[list[dict], str]:
+        records: list[dict] = []
+        ok, result = self.call(view, "GetDisplayDimensions", section=section,
+                               record_error=True)
+        if not ok:
+            return records, "api_error"
+        if result is None:
+            return records, "api_returned_none"
+        is_collection, items = sequence_items(result)
+        if not is_collection:
+            return records, "unexpected_result_type"
+        for index, display_dimension in enumerate(items[:MAX_DIMENSIONS_PER_DOCUMENT]):
+            record = self.dimension_record(display_dimension, view_id, "GetDisplayDimensions",
+                                           section, configuration)
+            if record is not None:
+                self.add_dimension_unique(records, record)
+        if len(items) > MAX_DIMENSIONS_PER_DOCUMENT:
+            self.truncations.append(f"{section}:dimension_limit")
+        return records, "api_returned_values" if records else "api_returned_empty"
+
+    def note_record(self, specific_note, view_id: str, source: str,
+                    annotation_type: Any = None, annotation_position: list | None = None,
+                    section: str = "annotations") -> dict | None:
+        if specific_note is None:
+            return None
+        self.flag(specific_note, "INote", section)
+        ok, value = self.call(specific_note, "GetText", section=section,
+                              record_error=True)
+        text = as_string(value) if ok else None
+        if text is None or text == "":
+            return None
+        return {"view_id": view_id, "text": text, "annotation_type_api": annotation_type,
+                "position_system_units": annotation_position,
+                "source_methods": [source]}
+
+    def collect_notes(self, view, view_id: str, section: str) -> tuple[list[dict], str]:
+        records: list[dict] = []
+        ok, result = self.call(view, "GetNotes", section=section, record_error=True)
+        if not ok:
+            return records, "api_error"
+        if result is None:
+            return records, "api_returned_none"
+        is_collection, items = sequence_items(result)
+        if not is_collection:
+            return records, "unexpected_result_type"
+        for note in items:
+            record = self.note_record(note, view_id, "GetNotes", section=section)
+            if record is not None:
+                self.add_unique(records, record, ("view_id", "text"))
+        return records, "api_returned_values" if records else "api_returned_empty"
+
+    def collect_annotations(self, view, view_id: str, section: str,
+                            configuration: str | None = None) -> tuple[list[dict], list[dict], list[dict], str]:
+        annotation_records: list[dict] = []
+        note_records: list[dict] = []
+        dimension_records: list[dict] = []
+        ok, annotation = self.call(view, "GetFirstAnnotation2", section=section)
+        start_api = "GetFirstAnnotation2"
+        if not ok:
+            ok, annotation = self.call(view, "GetFirstAnnotation", section=section)
+            start_api = "GetFirstAnnotation"
+        if not ok:
+            self.note_error(section, "GetFirstAnnotation2/GetFirstAnnotation",
+                            RuntimeError("annotation traversal unavailable"))
+            return annotation_records, note_records, dimension_records, "api_error"
+        if annotation is None:
+            return annotation_records, note_records, dimension_records, "api_returned_empty"
+
+        count = 0
+        while annotation is not None and count < MAX_ANNOTATIONS_PER_VIEW:
+            count += 1
+            self.flag(annotation, "IAnnotation", section)
+            ok_type, annotation_type = self.call(annotation, "GetType", section=section)
+            if not ok_type:
+                annotation_type = None
+            ok_type_name, type_name = self.call(annotation, "GetTypeName2", section=section)
+            type_name_value = as_string(type_name) if ok_type_name else None
+            annotation_name, _ = self.get_first_string(annotation, ("GetName",), section)
+            position = self.position(annotation, section)
+            ok_specific, specific = self.call(annotation, "GetSpecificAnnotation",
+                                              section=section, record_error=True)
+            specific_text = None
+            if ok_specific and specific is not None:
+                ok_text, text = self.call(specific, "GetText", section=section)
+                specific_text = as_string(text) if ok_text else None
+                if annotation_type in (1, -1):
+                    dimension = self.dimension_record(specific, view_id, "annotation_traversal",
+                                                      section, configuration)
+                    if dimension is not None:
+                        if dimension.get("position_system_units") is None:
+                            dimension["position_system_units"] = position
+                        self.add_dimension_unique(dimension_records, dimension)
+                if annotation_type in (2, -1):
+                    note = self.note_record(specific, view_id, "annotation_traversal",
+                                            annotation_type, position, section)
+                    if note is not None:
+                        self.add_unique(note_records, note, ("view_id", "text"))
+            annotation_records.append({
+                "view_id": view_id,
+                "annotation_name": annotation_name,
+                "annotation_type_api": (int(annotation_type) if isinstance(annotation_type, (int, float))
+                                         and not isinstance(annotation_type, bool)
+                                         else as_string(annotation_type)),
+                "annotation_type_name_api": type_name_value,
+                "specific_text": specific_text,
+                "position_system_units": position,
+                "source_method": start_api,
+            })
+            ok_next, next_annotation = self.call(annotation, "GetNext2", section=section,
+                                                 record_error=True)
+            if not ok_next:
+                return annotation_records, note_records, dimension_records, "partial_api_error"
+            annotation = next_annotation
+        if count >= MAX_ANNOTATIONS_PER_VIEW and annotation is not None:
+            self.truncations.append(f"{section}:annotation_limit")
+            return annotation_records, note_records, dimension_records, "truncated"
+        status = "api_returned_values" if annotation_records else "api_returned_empty"
+        return annotation_records, note_records, dimension_records, status
+
+    def collect_property_scope(self, document, scope: str, label: str) -> dict:
+        result = {"scope": label, "status": "api_unavailable", "properties": []}
+        ok_ext, extension = self.call(document, "Extension", section="properties",
+                                      record_error=True)
+        if not ok_ext or extension is None:
+            result["status"] = "extension_unavailable"
+            return result
+        ok_cpm, manager = self.call(extension, "CustomPropertyManager", scope,
+                                    section="properties", record_error=True)
+        if not ok_cpm or manager is None:
+            result["status"] = "property_manager_unavailable"
+            return result
+        ok_names, names_value = self.call(manager, "GetNames", section="properties",
+                                          record_error=True)
+        if not ok_names:
+            result["status"] = "names_api_error"
+            return result
+        if names_value is None:
+            result["status"] = "names_returned_none"
+            return result
+        if isinstance(names_value, str):
+            names = [names_value] if names_value else []
+        elif isinstance(names_value, (list, tuple)):
+            names = [as_string(name) for name in names_value if as_string(name)]
+        else:
+            result["status"] = "names_unexpected_result_type"
+            return result
+        result["names_reported"] = len(names)
+        for name in names:
+            ok_value, value = self.call(manager, "Get3", name, False, "", "",
+                                        section="properties", record_error=True)
+            if ok_value:
+                result["properties"].append(property_payload(name, value, label))
+            else:
+                result["properties"].append({"name": name, "scope": label,
+                                             "state": "get_value_api_error",
+                                             "raw_value": None, "resolved_value": None})
+        result["status"] = "api_returned_values" if names else "api_returned_empty"
+        return result
+
+    def active_configuration(self, document, section: str) -> str | None:
+        ok_manager, config_manager = self.call(document, "ConfigurationManager", section=section)
+        if not ok_manager or config_manager is None:
+            return None
+        ok_config, config = self.call(config_manager, "ActiveConfiguration", section=section)
+        if not ok_config or config is None:
+            return None
+        ok_name, name = self.call(config, "Name", section=section)
+        return as_string(name) if ok_name else None
+
+    def material_api_values(self, document, configurations: list[str], section: str) -> list[dict]:
+        values: list[dict] = []
+        for configuration in configurations:
+            ok, value = self.call(document, "GetMaterialPropertyName2", configuration,
+                                  section=section)
+            if not ok:
+                values.append({"configuration": configuration, "method": "GetMaterialPropertyName2",
+                               "state": "api_error", "value": None})
+                continue
+            if isinstance(value, (list, tuple)):
+                normalized = [as_string(item) for item in value]
+                if any(item is not None for item in normalized):
+                    state = "api_returned_value" if any(item for item in normalized) else "api_returned_blank"
+                    values.append({"configuration": configuration, "method": "GetMaterialPropertyName2",
+                                   "state": state, "value": normalized})
+                else:
+                    values.append({"configuration": configuration, "method": "GetMaterialPropertyName2",
+                                   "state": "api_returned_non_text", "value": None})
+            else:
+                text = as_string(value)
+                values.append({"configuration": configuration, "method": "GetMaterialPropertyName2",
+                               "state": api_value_state(True, value), "value": text})
+        return values
+
+    def _feature_dimensions(self, feature, feature_id: str,
+                            configuration: str | None) -> tuple[list[dict], str]:
+        records: list[dict] = []
+        ok, display_dimension = self.call(feature, "GetFirstDisplayDimension", section="features")
+        if not ok:
+            return records, "api_error"
+        if display_dimension is None:
+            return records, "api_returned_empty"
+        count = 0
+        while display_dimension is not None and count < 256:
+            count += 1
+            record = self.dimension_record(display_dimension, feature_id,
+                                           "feature_display_dimension", "features", configuration)
+            if record is not None:
+                record["feature_id"] = feature_id
+                record.pop("view_id", None)
+                records.append(record)
+            ok_next, next_dimension = self.call(display_dimension, "GetNextDisplayDimension",
+                                                display_dimension, section="features")
+            if not ok_next:
+                break
+            display_dimension = next_dimension
+        if count >= 256 and display_dimension is not None:
+            self.truncations.append(f"{feature_id}:feature_dimension_limit")
+        return records, "api_returned_values" if records else "api_returned_empty"
+
+    def collect_features(self, document, configuration: str | None = None) -> dict:
+        result = {"status": "api_unavailable", "configuration": configuration,
+                  "features": []}
+        try:
+            typeinfo.flag_doc(document, int(sw_get(document, "GetType") or 0))
+        except Exception as exc:  # noqa: BLE001
+            self.note_error("features", "flag_doc", exc)
+        ok, first = self.call(document, "FirstFeature", section="features")
+        if not ok:
+            result["status"] = "first_feature_api_error"
+            return result
+        if first is None:
+            result["status"] = "api_returned_empty"
+            return result
+
+        def walk_chain(current, next_member: str, parent_id: str | None, depth: int) -> None:
+            steps = 0
+            while current is not None and steps < MAX_FEATURES and len(result["features"]) < MAX_FEATURES:
+                steps += 1
+                index = len(result["features"]) + 1
+                feature_id = f"feature-{index:04d}"
+                self.flag(current, "IFeature", "features")
+                name, name_api = self.get_first_string(current, ("Name",), "features")
+                ftype, type_api = self.get_first_string(current, ("GetTypeName2", "GetTypeName"), "features")
+                ok_suppressed, suppressed = self.call(current, "IsSuppressed", section="features")
+                dims, dims_status = self._feature_dimensions(current, feature_id, configuration)
+                record = {"feature_id": feature_id, "parent_feature_id": parent_id,
+                          "depth": depth, "name": name, "name_api": name_api,
+                          "type": ftype, "type_api": type_api,
+                          "suppressed": bool(suppressed) if ok_suppressed and suppressed is not None else None,
+                          "dimensions_status": dims_status, "dimensions": dims}
+                result["features"].append(record)
+
+                if depth < 20 and len(result["features"]) < MAX_FEATURES:
+                    ok_child, child = self.call(current, "GetFirstSubFeature", section="features")
+                    if ok_child and child is not None:
+                        walk_chain(child, "GetNextSubFeature", feature_id, depth + 1)
+                ok_next, next_feature = self.call(current, next_member, section="features")
+                if not ok_next:
+                    break
+                current = next_feature
+            if current is not None and (steps >= MAX_FEATURES or len(result["features"]) >= MAX_FEATURES):
+                self.truncations.append("feature_limit")
+
+        walk_chain(first, "GetNextFeature", None, 0)
+        result["status"] = "api_returned_values" if result["features"] else "api_returned_empty"
+        return result
+
+    def collect_equations(self, document, configuration: str | None = None) -> dict:
+        result = {"status": "api_unavailable", "configuration": configuration,
+                  "equations": []}
+        ok_mgr, manager = self.call(document, "GetEquationMgr", section="equations")
+        if not ok_mgr or manager is None:
+            result["status"] = "manager_unavailable"
+            return result
+        ok_count, raw_count = self.call(manager, "GetCount", section="equations")
+        count = as_number(raw_count) if ok_count else None
+        if count is None:
+            result["status"] = "count_api_error"
+            return result
+        count_int = max(0, int(count))
+        result["count_reported"] = count_int
+        for index in range(min(count_int, MAX_EQUATIONS)):
+            ok_eq, equation = self.call(manager, "GetEquation", index, section="equations")
+            text = as_string(equation) if ok_eq else None
+            name = None
+            parameter_value = None
+            if text and "=" in text:
+                name = text.partition("=")[0].strip().strip('"')
+                ok_param, parameter = self.call(document, "Parameter", name, section="equations")
+                if ok_param and parameter is not None:
+                    ok_value, value = self.call(parameter, "SystemValue", section="equations")
+                    parameter_value = as_number(value) if ok_value else None
+            result["equations"].append({"index": index, "equation": text,
+                                        "parameter_name": name,
+                                        "parameter_system_value": parameter_value,
+                                        "system_unit_note": "SolidWorks system units; length m / angle rad"})
+        if count_int > MAX_EQUATIONS:
+            self.truncations.append("equation_limit")
+        result["status"] = "api_returned_values" if result["equations"] else "api_returned_empty"
+        return result
+
+
+def resolve_model_reference(raw_path: str, drawing_path: str) -> str:
+    value = raw_path.strip().strip('"')
+    if not value:
+        return ""
+    if not os.path.isabs(value):
+        value = os.path.join(os.path.dirname(drawing_path), value)
+    return os.path.abspath(os.path.normpath(value))
+
+
+def collect_view_chain(reader: SnapshotReader, drawing, sheet_name: str,
+                       drawing_path: str) -> tuple[list[dict], dict[str, dict], str]:
+    """Use the proven GetFirstView/GetNextView chain; one sheet is required."""
+    reader.flag(drawing, "IDrawingDoc", "views")
+    ok, view = reader.call(drawing, "GetFirstView", section="views")
+    if not ok:
+        return [], {}, "api_error"
+    if view is None:
+        return [], {}, "api_returned_empty"
+
+    views: list[dict] = []
+    references: dict[str, dict] = {}
+    index = 0
+    while view is not None and index < MAX_VIEW_CHAIN:
+        reader.flag(view, "IView", "views")
+        view_id = f"sheet-0-view-{index:03d}"
+        name, name_api = reader.get_first_string(view, ("GetName2", "GetName", "Name"), "views")
+        ok_type, view_type = reader.call(view, "Type", section="views")
+        ok_visible, visible = reader.call(view, "GetVisible", section="views")
+        ok_scale, scale_value = reader.call(view, "ScaleDecimal", section="views")
+        scale = as_number(scale_value) if ok_scale else None
+
+        raw_model_path = ""
+        referenced_doc = None
+        ok_refdoc, candidate_doc = reader.call(view, "ReferencedDocument", section="references")
+        if ok_refdoc and candidate_doc is not None:
+            referenced_doc = candidate_doc
+            try:
+                raw_model_path = document_path(candidate_doc)
+            except Exception:  # noqa: BLE001
+                raw_model_path = ""
+        if not raw_model_path:
+            ok_path, candidate_path = reader.call(view, "GetReferencedModelName", section="references")
+            if ok_path:
+                raw_model_path = as_string(candidate_path) or ""
+        model_path = resolve_model_reference(raw_model_path, drawing_path) if raw_model_path else ""
+        extension = Path(model_path).suffix.lower() if model_path else ""
+        model_key = os.path.normcase(model_path) if model_path else ""
+        model_id = path_id(model_path) if model_path else None
+        exists = bool(model_path and os.path.isfile(model_path))
+
+        ok_config, config_value = reader.call(view, "ReferencedConfiguration", section="references")
+        configuration = as_string(config_value) if ok_config else None
+        views.append({
+            "view_id": view_id,
+            "sheet_name": sheet_name,
+            "view_index": index,
+            "view_name": name,
+            "view_name_api": name_api,
+            "view_type_api": (int(view_type) if isinstance(view_type, (int, float))
+                              and not isinstance(view_type, bool) else as_string(view_type)) if ok_type else None,
+            "is_sheet_format_view": index == 0,
+            "visible_api": bool(visible) if ok_visible and visible is not None else None,
+            "scale_decimal": scale,
+            "model_id": model_id,
+            "model_extension": extension,
+            "model_file_exists": exists,
+            "referenced_configuration": configuration,
+            "dimensions": [],
+            "dimensions_status": None,
+            "notes": [],
+            "notes_status": None,
+            "annotations": [],
+            "annotations_status": None,
+        })
+        if model_key:
+            entry = references.setdefault(model_key, {
+                "path": model_path,
+                "id": model_id,
+                "extension": extension,
+                "exists": exists,
+                "document_hint": referenced_doc,
+                "view_ids": [],
+                "configurations": [],
+            })
+            entry["view_ids"].append(view_id)
+            if configuration and configuration not in entry["configurations"]:
+                entry["configurations"].append(configuration)
+            if entry["document_hint"] is None and referenced_doc is not None:
+                entry["document_hint"] = referenced_doc
+
+        section = f"view:{view_id}"
+        dims, dims_status = reader.collect_dimensions(view, view_id, section, configuration)
+        display_dimensions_status = dims_status
+        ann_records, ann_notes, ann_dims, ann_status = reader.collect_annotations(
+            view, view_id, section, configuration)
+        note_records, notes_status = reader.collect_notes(view, view_id, section)
+        for note in ann_notes:
+            reader.add_unique(note_records, note, ("view_id", "text"))
+        for dimension in ann_dims:
+            reader.add_dimension_unique(dims, dimension)
+        views[-1]["dimensions"] = dims
+        if dims_status != "api_returned_values" and ann_dims:
+            dims_status = "annotation_fallback"
+        views[-1]["dimensions_status"] = dims_status
+        views[-1]["dimension_sources"] = {
+            "GetDisplayDimensions": display_dimensions_status,
+            "annotation_traversal": ann_status,
+        }
+        views[-1]["notes"] = note_records
+        views[-1]["notes_status"] = notes_status
+        views[-1]["annotations"] = ann_records
+        views[-1]["annotations_status"] = ann_status
+
+        ok_next, next_view = reader.call(view, "GetNextView", section="views")
+        if not ok_next:
+            return views, references, "partial_api_error"
+        view = next_view
+        index += 1
+
+    if index >= MAX_VIEW_CHAIN and view is not None:
+        reader.truncations.append("view_chain_limit")
+        return views, references, "truncated"
+    return views, references, "api_returned_values" if views else "api_returned_empty"
+
+
+def open_doc_read_only(app, path: str, document_type: int):
+    """Open with Silent|ReadOnly; caller must still verify IsOpenedReadOnly."""
+    result = app.OpenDoc6(path, document_type, 3, "", _byref_int(), _byref_int())
+    if isinstance(result, tuple):
+        return result[0] if result else None
+    return result
+
+
+def inspect_drawing(drawing_path: str) -> dict:
+    raw = win32_client.GetActiveObject("SldWorks.Application")
+    app = win32_client.dynamic.Dispatch(getattr(raw, "_oleobj_", raw))
+    typeinfo.flag_methods(app, "ISldWorks")
+
+    target = os.path.abspath(drawing_path)
+    initial_docs = open_docs(app)
+    initial_paths: set[str] = set()
+    for existing in initial_docs:
+        if existing is not None:
+            try:
+                current = document_path(existing)
+            except Exception:  # noqa: BLE001
+                current = ""
+            if current:
+                initial_paths.add(os.path.normcase(os.path.abspath(current)))
+    if os.path.normcase(target) in initial_paths:
+        raise RuntimeError("Close the selected drawing without saving before taking a snapshot")
+
+    previous = getattr(app, "ActiveDoc", None)
+    previous_title = document_title(previous)
+    opened_drawing = False
+    drawing_read_only = False
+    model_docs_to_close: dict[str, tuple[Any, bool]] = {}
+    cleanup = {"drawing_closed_by_script": False,
+               "new_references_closed_read_only": 0,
+               "new_references_left_open": 0}
+    reader = SnapshotReader()
+    report = None
+    drawing_doc = None
+    try:
+        drawing_hash_before = file_sha256(target)
+        try:
+            drawing_doc = open_doc_read_only(app, target, 3)
+        except Exception as exc:  # noqa: BLE001
+            reader.note_error("drawing", "OpenDoc6", exc)
+        if drawing_doc is None:
+            for candidate in open_docs(app):
+                if candidate is None:
+                    continue
+                try:
+                    if same_path(document_path(candidate), target):
+                        drawing_doc = candidate
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+        if drawing_doc is None:
+            raise RuntimeError("SolidWorks did not return the selected drawing")
+        opened_drawing = True
+        typeinfo.flag_doc(drawing_doc, 3)
+        actual_drawing_type = int(sw_get(drawing_doc, "GetType") or 0)
+        if actual_drawing_type != 3:
+            raise RuntimeError("SolidWorks returned a document that is not a drawing")
+        read_only = bool(sw_get(drawing_doc, "IsOpenedReadOnly"))
+        drawing_read_only = read_only
+        if not read_only:
+            raise RuntimeError("SolidWorks did not confirm read-only mode; no snapshot was inspected")
+
+        ok_sheets, raw_sheets = reader.call(drawing_doc, "GetSheetNames", section="sheets")
+        if not ok_sheets or raw_sheets is None:
+            raise RuntimeError("Could not confirm the drawing sheet count; no snapshot was inspected")
+        if isinstance(raw_sheets, str):
+            sheet_names = [raw_sheets] if raw_sheets else []
+        elif isinstance(raw_sheets, (tuple, list)):
+            sheet_names = [as_string(name) for name in raw_sheets if as_string(name)]
+        else:
+            raise RuntimeError("SolidWorks returned an unexpected sheet-list type")
+        if len(sheet_names) != 1:
+            raise RuntimeError("Snapshot v1 accepts exactly one sheet; no snapshot was inspected")
+        sheet_name = sheet_names[0]
+
+        # Snapshot only the views directly in this drawing; never search the folder
+        # and never infer a model by basename.
+        views, references, views_status = collect_view_chain(reader, drawing_doc,
+                                                             sheet_name, target)
+        if not views:
+            raise RuntimeError("SolidWorks exposed no drawing views; no snapshot was inspected")
+
+        drawing_properties = [reader.collect_property_scope(drawing_doc, "", "drawing_document")]
+        drawing_properties.append(reader.collect_property_scope(
+            drawing_doc, sheet_name, f"drawing_sheet:{sheet_name}"))
+
+        model_results: list[dict] = []
+        for position, (model_key, ref) in enumerate(references.items()):
+            if position >= MAX_MODEL_REFERENCES:
+                reader.truncations.append("model_reference_limit")
+                break
+            model_path = ref["path"]
+            model_entry = {
+                "model_id": ref["id"], "extension": ref["extension"],
+                "file_exists": ref["exists"], "referenced_by_view_ids": ref["view_ids"],
+                "referenced_configurations": ref["configurations"],
+                "inspection_status": "not_inspected",
+                "document_type": None, "opened_read_only": None,
+                "file_sha256_before": file_sha256(model_path) if ref["exists"] else None,
+                "property_scopes": [], "active_configuration": None,
+                "material_api": [], "material_evidence": None,
+                "feature_tree": {"status": "not_inspected", "features": []},
+                "equations": {"status": "not_inspected", "equations": []},
+            }
+            if not ref["exists"]:
+                model_entry["inspection_status"] = "referenced_file_missing"
+                model_results.append(model_entry)
+                continue
+            if ref["extension"] not in (".sldprt", ".sldasm"):
+                model_entry["inspection_status"] = "unsupported_reference_extension"
+                model_results.append(model_entry)
+                continue
+
+            model_doc = ref.get("document_hint")
+            if model_doc is None:
+                for candidate in open_docs(app):
+                    if candidate is not None and same_path(document_path(candidate), model_path):
+                        model_doc = candidate
+                        break
+            opened_by_script = False
+            if model_doc is None:
+                doc_type = 1 if ref["extension"] == ".sldprt" else 2
+                try:
+                    model_doc = open_doc_read_only(app, model_path, doc_type)
+                    opened_by_script = model_doc is not None
+                except Exception as exc:  # noqa: BLE001
+                    reader.note_error("models", "OpenDoc6", exc)
+                    model_doc = None
+                    try:
+                        for candidate in open_docs(app):
+                            if candidate is not None and same_path(document_path(candidate), model_path):
+                                model_doc = candidate
+                                opened_by_script = True
+                                break
+                    except Exception:  # noqa: BLE001
+                        model_doc = None
+            if model_doc is None:
+                model_entry["inspection_status"] = "open_failed"
+                model_results.append(model_entry)
+                continue
+
+            close_eligible = (opened_by_script or
+                              os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
+            model_docs_to_close[model_key] = (model_doc, close_eligible)
+            model_read_only = False
+            try:
+                model_path_from_doc = document_path(model_doc)
+                if model_path_from_doc and not same_path(model_path_from_doc, model_path):
+                    model_entry["inspection_status"] = "document_path_mismatch"
+                    should_close = (opened_by_script or
+                                    os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
+                    model_docs_to_close[model_key] = (model_doc, should_close)
+                    model_results.append(model_entry)
+                    continue
+                actual_type = int(sw_get(model_doc, "GetType") or 0)
+                model_entry["document_type"] = {1: "part", 2: "assembly"}.get(actual_type, str(actual_type))
+                typeinfo.flag_doc(model_doc, actual_type)
+                model_read_only = bool(sw_get(model_doc, "IsOpenedReadOnly"))
+                model_entry["opened_read_only"] = model_read_only
+                should_close = (opened_by_script or
+                                os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
+                model_docs_to_close[model_key] = (model_doc, should_close)
+                if not model_read_only:
+                    model_entry["inspection_status"] = "refused_not_read_only"
+                    model_results.append(model_entry)
+                    continue
+                expected_type = 1 if ref["extension"] == ".sldprt" else 2
+                if actual_type != expected_type:
+                    model_entry["inspection_status"] = "document_type_mismatch"
+                    model_results.append(model_entry)
+                    continue
+
+                model_entry["active_configuration"] = reader.active_configuration(model_doc, "model")
+                configurations = list(ref["configurations"])
+                if model_entry["active_configuration"] and model_entry["active_configuration"] not in configurations:
+                    configurations.append(model_entry["active_configuration"])
+                model_entry["property_scopes"].append(
+                    reader.collect_property_scope(model_doc, "", "model_document"))
+                for configuration in configurations:
+                    model_entry["property_scopes"].append(reader.collect_property_scope(
+                        model_doc, configuration, f"model_configuration:{configuration}"))
+                model_entry["material_api"] = reader.material_api_values(
+                    model_doc, configurations or [""], "material")
+                model_entry["feature_tree"] = reader.collect_features(
+                    model_doc, model_entry["active_configuration"])
+                model_entry["equations"] = reader.collect_equations(
+                    model_doc, model_entry["active_configuration"])
+                model_entry["material_evidence"] = material_evidence(
+                    model_entry["property_scopes"], model_entry["material_api"])
+                model_entry["inspection_status"] = "inspected_read_only"
+            except Exception as exc:  # noqa: BLE001
+                reader.note_error("models", "document_inspection", exc)
+                model_entry["inspection_status"] = "inspection_error"
+                should_close = (opened_by_script or
+                                os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
+                model_docs_to_close[model_key] = (model_doc, should_close)
+            model_results.append(model_entry)
+
+        drawing_material_api = []
+        report = {
+            "schema": "alice-solidworks-local-snapshot-v1",
+            "created_utc": datetime.now(timezone.utc).isoformat(),
+            "status": "unreviewed_local_snapshot",
+            "drawing": {
+                "source_id": path_id(target), "extension": ".slddrw",
+                "file_sha256_before": drawing_hash_before,
+                "opened_read_only": True,
+                "sheet_count": len(sheet_names), "sheet_names": sheet_names,
+                "view_chain_status": views_status,
+                "view_chain_count": len(views), "views": views,
+                "property_scopes": drawing_properties,
+                "material_evidence": material_evidence(drawing_properties, drawing_material_api),
+            },
+            "direct_model_references": model_results,
+            "extraction_errors": reader.errors,
+            "truncations": sorted(set(reader.truncations)),
+            "visual_review": {
+                "performed": False,
+                "status": "required_before_labels_or_training",
+                "must_be_checked_on_the_actual_view_capture": [
+                    "axes and centre lines, view by view",
+                    "diameter and length symbols/text",
+                    "thread and depth callouts",
+                    "cartouche material as actually shown",
+                    "hatching and section-view interpretation",
+                ],
+                "no_visual_finding_or_missing-dimension_verdict_was_generated": True,
+            },
+            "limitations": [
+                "One drawing with exactly one sheet; no directory or corpus scan.",
+                "Only direct model references from drawing views are inspected; "
+                "no recursive component traversal.",
+                "The snapshot is raw extraction, not validated truth, a label, or an SFT dataset.",
+                "A missing/blank API material value never means that the cartouche is visually blank.",
+                "Blank treatment/finish properties are reported as source values only, not as findings.",
+            ],
+        }
+    finally:
+        # Never close documents that were open before this script. Close only
+        # newly opened docs after verifying their read-only state.
+        try:
+            if opened_drawing and drawing_doc is not None and drawing_read_only:
+                title = document_title(drawing_doc)
+                if title:
+                    app.CloseDoc(title)
+                    cleanup["drawing_closed_by_script"] = True
+        except Exception:  # noqa: BLE001
+            pass
+        for model_doc, should_close in model_docs_to_close.values():
+            if not should_close or model_doc is None:
+                continue
+            try:
+                if bool(sw_get(model_doc, "IsOpenedReadOnly")):
+                    title = document_title(model_doc)
+                    if title:
+                        app.CloseDoc(title)
+                        cleanup["new_references_closed_read_only"] += 1
+                    else:
+                        cleanup["new_references_left_open"] += 1
+                else:
+                    cleanup["new_references_left_open"] += 1
+            except Exception:  # noqa: BLE001
+                cleanup["new_references_left_open"] += 1
+        if previous_title:
+            try:
+                app.ActivateDoc3(previous_title, False, 0, _byref_int())
+            except Exception:  # noqa: BLE001
+                pass
+
+    if report is None:
+        raise RuntimeError("No snapshot report was produced")
+    report["cleanup"] = cleanup
+    # A hash comparison is a local, read-only integrity check; source paths are
+    # intentionally never written to the JSON.
+    drawing_hash_after = file_sha256(target)
+    report["drawing"]["file_sha256_after"] = drawing_hash_after
+    report["drawing"]["source_file_unchanged_during_snapshot"] = (
+        report["drawing"]["file_sha256_before"] is not None
+        and report["drawing"]["file_sha256_before"] == drawing_hash_after
+    )
+    # Resolve local model paths only in memory; never serialize them.
+    refs_by_id = {item["id"]: item for item in references.values()}
+    for entry in report["direct_model_references"]:
+        local_ref = refs_by_id.get(entry["model_id"])
+        if local_ref and local_ref["exists"]:
+            after_hash = file_sha256(local_ref["path"])
+            entry["file_sha256_after"] = after_hash
+            entry["source_file_unchanged_during_snapshot"] = (
+                entry["file_sha256_before"] is not None and entry["file_sha256_before"] == after_hash
+            )
+    return report
+
+
+def summarize(report: dict) -> tuple[bool, dict]:
+    views = report["drawing"].get("views", [])
+    dimensions = sum(len(view.get("dimensions", [])) for view in views)
+    notes = sum(len(view.get("notes", [])) for view in views)
+    annotations = sum(len(view.get("annotations", [])) for view in views)
+    model_reports = report.get("direct_model_references", [])
+    inspected_models = [model for model in model_reports
+                        if model.get("inspection_status") == "inspected_read_only"]
+    features = sum(len(model.get("feature_tree", {}).get("features", []))
+                   for model in inspected_models)
+    equations = sum(len(model.get("equations", {}).get("equations", []))
+                    for model in inspected_models)
+    properties = sum(len(scope.get("properties", []))
+                     for scope in report["drawing"].get("property_scopes", []))
+    properties += sum(len(scope.get("properties", []))
+                      for model in inspected_models
+                      for scope in model.get("property_scopes", []))
+    cleanup = report.get("cleanup", {})
+    counts = {"sheets": report["drawing"].get("sheet_count", 0),
+              "views": len(views), "dimensions": dimensions, "notes": notes,
+              "annotations": annotations, "unique_model_references": len(model_reports),
+              "models_inspected_read_only": len(inspected_models),
+              "features": features, "equations": equations, "properties": properties,
+              "new_references_closed_read_only": cleanup.get("new_references_closed_read_only", 0),
+              "new_references_left_open": cleanup.get("new_references_left_open", 0)}
+    invalid_view_statuses = {"api_error", "api_returned_none", "unexpected_result_type",
+                             "partial_api_error", "truncated"}
+    partial = (
+        report["drawing"].get("view_chain_status") != "api_returned_values"
+        or any(view.get("dimensions_status") in invalid_view_statuses for view in views)
+        or any(view.get("notes_status") in invalid_view_statuses for view in views)
+        or any(view.get("annotations_status") in invalid_view_statuses for view in views)
+        or any(scope.get("status") not in ("api_returned_values", "api_returned_empty")
+               for scope in report["drawing"].get("property_scopes", []))
+        or not model_reports
+        or any(model.get("inspection_status") != "inspected_read_only" for model in model_reports)
+        or any(scope.get("status") not in ("api_returned_values", "api_returned_empty")
+               for model in inspected_models for scope in model.get("property_scopes", []))
+        or any(model.get("feature_tree", {}).get("status") not in
+               ("api_returned_values", "api_returned_empty") for model in inspected_models)
+        or bool(report.get("extraction_errors"))
+        or bool(report.get("truncations"))
+        or not cleanup.get("drawing_closed_by_script")
+        or bool(cleanup.get("new_references_left_open"))
+        or not report["drawing"].get("source_file_unchanged_during_snapshot")
+        or any(not model.get("source_file_unchanged_during_snapshot") for model in inspected_models)
+    )
+    return partial, counts
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Read-only local snapshot of one SolidWorks drawing")
+    parser.add_argument("drawing_path", help="One existing .slddrw file; no folder scan is performed")
+    args = parser.parse_args()
+    target = os.path.abspath(args.drawing_path)
+    if not os.path.isfile(target) or Path(target).suffix.lower() != ".slddrw":
+        print("SNAPSHOT_ERROR: one existing .slddrw file is required; nothing was opened.")
+        return 2
+    try:
+        load_sidecar()
+    except Exception as exc:  # noqa: BLE001
+        print(f"SNAPSHOT_ERROR: Alice's pywin32 sidecar is unavailable ({type(exc).__name__}).")
+        return 10
+
+    executor = ComExecutor("alice-solidworks-local-snapshot")
+    try:
+        executor.start()
+        report = executor.run(lambda: inspect_drawing(target), timeout=180)
+    except Exception as exc:  # noqa: BLE001
+        print(f"SNAPSHOT_ERROR: {type(exc).__name__}; no source document was saved.")
+        print("If the drawing or a reference remains open, close it without saving.")
+        return 3
+    finally:
+        executor.stop()
+
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        print("SNAPSHOT_ERROR: LOCALAPPDATA is not set; no report was written.")
+        return 4
+    output_dir = Path(local_app_data) / "AliceSolidWorksPilot" / "snapshots"
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    output_path = output_dir / f"snapshot-{report['drawing']['source_id']}-{timestamp}.json"
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        print(f"SNAPSHOT_ERROR: local report could not be written ({type(exc).__name__}).")
+        return 5
+
+    partial, counts = summarize(report)
+    print("SNAPSHOT_PARTIAL" if partial else "SNAPSHOT_WRITTEN")
+    print("Read-only drawing: True; " + "; ".join(f"{key}: {value}" for key, value in counts.items()))
+    print("Local JSON saved under %LOCALAPPDATA%\\AliceSolidWorksPilot\\snapshots.")
+    print("It contains business names, dimensions, notes and properties. Do not upload or send it.")
+    print("Visual review is still required; the snapshot makes no visual verdicts or training labels.")
+    if counts["new_references_left_open"]:
+        print("A newly loaded reference was not confirmed read-only or could not be closed; do not save it.")
+    if partial:
+        print("Some API fields may be incomplete; report aggregate counts/status only, not the JSON contents.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

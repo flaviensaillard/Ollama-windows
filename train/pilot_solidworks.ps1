@@ -1,14 +1,16 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [string]$DrawingPath
+    [string]$DrawingPath,
+    [switch]$Snapshot
 )
 
 # PowerShell is only the launcher. SolidWorks COM is handled by Alice's
 # pywin32 sidecar, which already implements the required STA and IDispatch rules.
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$pythonScript = Join-Path $PSScriptRoot "pilot_solidworks.py"
+$scriptName = if ($Snapshot) { "snapshot_solidworks.py" } else { "pilot_solidworks.py" }
+$pythonScript = Join-Path $PSScriptRoot $scriptName
 $sidecarRoot = Join-Path $repoRoot "Millwright\sidecar"
 
 if (-not (Test-Path -LiteralPath $pythonScript -PathType Leaf) -or
@@ -18,7 +20,11 @@ if (-not (Test-Path -LiteralPath $pythonScript -PathType Leaf) -or
 }
 
 if ([string]::IsNullOrWhiteSpace($DrawingPath)) {
-    $DrawingPath = Read-Host "Enter the full path or basename of ONE .slddrw file"
+    if ($Snapshot) {
+        $DrawingPath = Read-Host "Chemin complet ou nom d'UN seul fichier .slddrw pour le snapshot local"
+    } else {
+        $DrawingPath = Read-Host "Enter the full path or basename of ONE .slddrw file"
+    }
 }
 $DrawingPath = $DrawingPath.Trim().Trim('"')
 if (-not [string]::IsNullOrWhiteSpace($DrawingPath) -and
