@@ -1,16 +1,24 @@
 #!/usr/bin/env node
-// train/build_dataset.mjs — ÉTAPE 4 : dataset SFT du protocole d'audit Alice.
+// train/build_dataset.mjs — banc SYNTHÉTIQUE de fumée, pas un dataset SFT.
 //
-// Génère train/dataset.jsonl : traces COMPLÈTES (system + outils + synthèse)
-// où l'assistant apprend exactement le comportement attendu :
+// Produit quelques dialogues assemblés à partir d'UN SEUL fixture de plan.
+// Les permutations ne sont PAS des exemples indépendants ni des labels
+// validés ; certaines réponses finales peuvent être incompatibles avec les
+// captures/outils statiques. Ne pas entraîner ni téléverser ce fichier.
+// Usage : node train/build_dataset.mjs --selftest
+//          node train/build_dataset.mjs  # écrit train/synthetic-smoke.jsonl
+//
+// Vérifie seulement qu'Alice peut consommer un dialogue outil au format prévu,
+// et que le générateur conserve la séquence attendue. Ce n'est PAS la mesure
+// de qualité ou de diversité d'un dataset d'entraînement.
+//
+// Séquence illustrée :
 //   read_guidance → audit_drawing → analyze_view(plan1) → analyze_view(coupe)
-//   → synthèse « UNE LIGNE PAR POINT » conforme aux consignes.
-// Le prompt système est celui RÉEL du dépôt (identique à l'inférence) ; les
-// règles L3 précèdent chaque tour assistant (fidèle au harnais/Alice).
-//
-// Usage : node train/build_dataset.mjs [--out train/dataset.jsonl] [--selftest]
+//   → synthèse finale (format illustratif, contenu non validé).
+// Le prompt système est celui RÉEL du dépôt ; les règles L3 précèdent chaque
+// tour assistant. Ce réalisme de format ne rend PAS les labels fiables.
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
@@ -18,7 +26,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 const args = process.argv.slice(2);
 const getArg = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
-const OUT = path.resolve(ROOT, getArg('out', 'train/dataset.jsonl'));
+const OUT = path.resolve(ROOT, getArg('out', 'train/synthetic-smoke.jsonl'));
 const SELFTEST = args.includes('--selftest');
 
 // ── Prompts réels + fixtures des runs ──────────────────────────────────────
@@ -65,8 +73,9 @@ const Q_COUPE = [
   'Sur la coupe A-A : axes de centre et profondeur de taraudage sont-ils cotés ?',
 ];
 
-// Synthèses d'or — TOUTES conformes aux consignes (jamais « champ vide »,
-// matière jamais [BLOQUANT] sans capture blanche, UNE ligne par point).
+// Réponses finales de démonstration — variations manuelles issues du même
+// plan unique ; non validées comme labels et parfois incompatibles entre elles.
+// Elles NE sont PAS des « synthèses d'or » à employer pour l'entraînement.
 const FINALS = [
   // Variante1 — verdicts terrain (vérité M-260061-4, réponse acceptée v39)
   `Prêt à fabriquer ? NON
@@ -178,15 +187,16 @@ if (SELFTEST) {
     if (last.role !== 'assistant' || !last.content || last.tool_calls) bad++;
     if (!r.messages.some((m) => m.role === 'tool')) bad++;
   }
-  console.log(`selftest : ${rows.length} traces, ${seen.size} séquences, ${bad} défauts`);
+  console.log(`selftest du générateur : ${rows.length} dialogues synthétiques, ${seen.size} séquence(s), ${bad} défaut(s)`);
   if (bad || rows.length < 100) process.exit(1);
-  console.log('✓ dataset OK (protocole complet, synthèse finale, ≥100 traces)');
+  console.log('✓ format/protocole cohérents — cela ne valide PAS des données d’entraînement');
 } else {
   mkdirSync(path.dirname(OUT), { recursive: true });
   const jsonl = rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   writeFileSync(OUT, jsonl);
   const kb = Math.round(jsonl.length / 1024);
-  console.log(`✓ ${rows.length} traces → ${path.relative(ROOT, OUT)} (${kb} Ko)`);
-  console.log('  séquence : read_guidance → audit_drawing → analyze_view ×2 → synthèse');
-  console.log(`  variations : ${KICKOFFS.length} kickoffs × ${FINALS.length} synthèses × ${Q_PLAN1.length} paires de questions`);
+  console.warn('AVERTISSEMENT : sortie synthétique de test — ne pas entraîner ni téléverser.');
+  console.log(`✓ ${rows.length} dialogues de test → ${path.relative(ROOT, OUT)} (${kb} Ko)`);
+  console.log('  séquence illustrée : read_guidance → audit_drawing → analyze_view ×2 → synthèse');
+  console.log(`  permutations de texte : ${KICKOFFS.length} × ${FINALS.length} × ${Q_PLAN1.length} (PAS ${rows.length} exemples indépendants)`);
 }

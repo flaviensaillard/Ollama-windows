@@ -1,50 +1,54 @@
-# IA LOCALE « alice-sw » — modèle hyper-spécialisé SolidWorks
+# IA LOCALE « alice-sw » — spécialisation SolidWorks
 
-> **Objectif** : un petit modèle (Ollama, ~2 Go) entraîné UNIQUEMENT sur le
-> protocole d'audit/création SolidWorks d'Alice — imbattable sur ce sujet,
-> volontairement nul ailleurs. Plan en8 étapes ; cette page = vérité terrain
-> du projet (scores, commandes, état). Détail des runs : `JOURNAL.md`.
+> **But** : spécialiser Alice sur les tâches SolidWorks choisies. La priorité
+> est la fiabilité, pas d'affirmer qu'un modèle est « imbattable » ou de
+> maximiser un nombre d'exemples. Tracker des étapes : `JOURNAL.md` ; état des
+> données/entraînement : `train/README.md`.
 
-## État (2026-12-18)
+## État du projet
 
 | Étape | Objectif | État |
 |---|---|---|
-| 0 | Brancher Alice sur Ollama (preset existant `localhost:11434/v1`) | ✅ fait (Réglages → Ollama local) |
-| 1 | Choisir le modèle de base | ✅ **qwen2.5:3b** (+ variante1.5b) — `ollama pull qwen2.5:3b` |
-| 2 | **Baseline** mesurée (banc `eval/`) | ✅ **6/18** officiel (scoring v3) — trace `read_guidance` → paraphrase, zéro audit |
-| 3 | Config strict minimum | ✅ `setx OLLAMA_CONTEXT_LENGTH 8192` + relance Ollama — **plafond atteint** (7→9→6, le modèle ne poursuit pas le protocole) |
-| 4 | **Dataset** SFT | ✅ v1 : **128 traces** (`train/build_dataset.mjs` → `dataset.jsonl` gitignoré) |
-| 5 | Entraînement (LoRA) | ⬜ Colab T4 + `train/colab_qlora.py` (à livrer) → GGUF → `ollama create alice-sw` |
-| 6 | **Ré-éval** | ⬜ `node eval/baseline.mjs --model alice-sw` — cible **≥14/18** (protocole complet +6 lignes-verdict) |
-| 7 | Vision (modèle dédié pour les captures) | ⬜ décision sur résultats (Alice a déjà un `visionModel` séparé) |
+| 0 | Brancher Alice à Ollama local | ✅ fait (Réglages → Ollama local) |
+| 1 | Modèle de base | ✅ qwen2.5:3b (`ollama pull qwen2.5:3b`) |
+| 2 | Mesurer la baseline | ✅ **6/18** officiel (banc `eval/`, scoring v3) |
+| 3 | Configurer le contexte | ✅ `OLLAMA_CONTEXT_LENGTH 8192` + relance ; le modèle s'arrête encore après `read_guidance` |
+| 4 | Constituer un corpus fiable | 🟡 **pas prêt** : l'ancien générateur donne 128 permutations synthétiques d'un seul cas, non validées ; ne pas entraîner avec |
+| 5 | Fine-tuning LoRA | ⏸ bloqué jusqu'à corpus fiable + inventaire du matériel ; pas de compte Colab nécessaire aujourd'hui |
+| 6 | Ré-évaluer | ⬜ après un entraînement justifié, sur le même banc et des documents indépendants |
+| 7 | Vision des plans | ⬜ décision après le pilote ; garder distinct le traitement des images et le modèle texte/outils |
 
-## Scores du banc (avant/après)
+## Scores mesurés
 
-| Modèle | Score | Trace |
-|---|---|---|
-| qwen2.5:3b — run1 (ctx4096, banc v1) | 7/18 | `analyze_view ×10`, synthèse vide |
-| qwen2.5:3b — run2 (ctx8192) | 9/18 | `read_guidance` → s'arrête (faux positifs de scoring) |
-| **qwen2.5:3b — officiel (scoring v3)** | **6/18** | `read_guidance` → paraphrase de la bible, zéro audit |
-| alice-sw (après étape5) | ⬜ | à mesurer |
+| Modèle | Score | Observation |
+|---|---:|---|
+| qwen2.5:3b — run 1, contexte par défaut | 7/18 | `analyze_view ×10`, synthèse vide |
+| qwen2.5:3b — run 2, contexte 8192 | 9/18 sous l'ancien scoring | `read_guidance`, puis arrêt ; faux positifs de contenu |
+| **qwen2.5:3b — officiel, scoring v3** | **6/18** | `read_guidance`, paraphrase de la bible, zéro audit |
+| alice-sw après fine-tuning | — | pas entraîné |
 
-## Commandes rapides
+Ces résultats viennent d'un cas et du banc textuel ; ils ne représentent pas
+encore une évaluation exhaustive de centaines de plans.
+
+## Décision de calcul et données
+
+**Ne pas créer de compte Google Colab maintenant.** Colab pourrait aider plus
+tard si le PC n'a pas de GPU adapté, mais seulement après la construction et la
+validation d'un corpus d'entraînement expurgé et autorisé. Les PDF et fichiers
+SolidWorks natifs restent locaux par défaut. Voir `train/README.md` pour le
+pipeline de collecte/extraction et les conditions de décision.
+
+Le fichier parfois appelé « 128 traces » n'est **pas** un dataset SFT : les
+128 lignes sont des permutations de texte avec les mêmes retours d'outils et
+un seul plan source. Le selftest vérifie le format, pas la justesse des réponses.
+
+## Commandes actuelles
 
 ```powershell
-# baseline / ré-éval (dans Ollama-windows\)
-node eval\baseline.mjs                  # défaut : qwen2.5:3b
-node eval\baseline.mjs --model alice-sw # après entraînement
-node eval\baseline.mjs --selftest       # vérifier le banc
-
-# dataset (étape4)
-node train\build_dataset.mjs            # régénérer dataset.jsonl
-node train\build_dataset.mjs --selftest
+node eval\baseline.mjs                  # baseline : qwen2.5:3b
+node eval\baseline.mjs --selftest       # vérifier le banc d'évaluation
+node train\build_dataset.mjs --selftest # banc synthétique de format seulement
 ```
 
-## Pourquoi entraîner (diagnostic baseline)
-
-La config ne suffit pas : le modèle appelle `read_guidance` puis **répond**
-sans jamais `audit_drawing` ni synthèse à6 lignes. Deux apprentissages ciblés :
-1. **sélection/poursuite d'outils** : guidance → audit →2 captures ;
-2. **convergence** : synthèse finale « UNE LIGNE PAR POINT ».
-Le dataset (étape4) enseigne exactement ces deux choses, avec le prompt
-système réel (le modèle mémorise le protocole tel qu'Alice l'exécute).
+Ne pas utiliser le `synthetic-smoke.jsonl` éventuellement généré pour
+l'entraînement, et ne pas le téléverser vers un service cloud.

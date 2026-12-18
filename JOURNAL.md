@@ -17,26 +17,38 @@
 
 ## Journal
 
-### 2026-12-18 — Étape 4 : dataset SFT v1 (128 traces) + baseline verrouillée
+### 2026-12-15 — Données CAO : stratégie local-first + rectification dataset
 
-- **Baseline OFFICIELLE : qwen2.5:3b = 6/18** (scoring v3, run3 utilisateur)
-  — trace `read_guidance` → paraphrase de la bible, zéro `audit_drawing`,
-  zéro capture. Étape2 CLOSE.
-- **Étape 4 livrée : `train/build_dataset.mjs`** → `train/dataset.jsonl`
-  (**128 traces**, 5,1 Mo, **gitignoré** = régénérable) :
-  - prompt système RÉEL du dépôt + règles L3 avant chaque tour assistant
-    (fidèle inférence) ;
-  - séquence d'or imposée : `read_guidance → audit_drawing →
-    analyze_view(plan1) → analyze_view(coupe) → synthèse` ;
-  - amplification : 8 kickoffs ×4 synthèses d'or (terrain M-260061-4,
-    matière « lu sur le plan » v41, honnêteté « non vérifié », format
-    bulletin) ×4 paires de questions ;
-  - selftest :128/128 traces conformes, protocole vérifié sur toutes ✓.
-- **`IA-LOCALE.md`** créé = tracker du projet8 étapes (scores, commandes,
-  états) ; `train/README.md` = pipeline4→6 (dataset → Colab QLoRA → GGUF →
-  `ollama create alice-sw` → ré-éval, cible ≥14/18).
-- Prochaine livraison : **étape5** = `train/colab_qlora.py` (script d'entraînement
-  à exécuter sur Colab T4 — hors bac à sable, non testable ici).
+- L'utilisateur dispose de centaines de PDF, `.SLDDRW`, `.SLDPRT` et
+  `.SLDASM`, et peut créer un compte Google si utile.
+- **Décision : ne pas ouvrir Colab maintenant**. Le cloud ne rend pas les
+  fichiers CAO exploitables par magie ; il sera utile seulement si un corpus
+  vérifié existe et que le PC manque de GPU. Garder les documents locaux par
+  défaut, ne rien téléverser sans autorisation explicite.
+- **Rectification importante** : les « 128 traces » de l'ancien générateur
+  sont des permutations synthétiques de prompts/questions/réponses à partir
+  d'un seul plan et des mêmes sorties d'outils. Les réponses ne sont pas toutes
+  rattachées à une preuve correspondante ; le selftest ne validait que le
+  format/séquence. **Ce n'est pas un dataset SFT ; ne pas entraîner dessus.**
+- Le script est renommé dans sa finalité en banc `synthetic-smoke` ; docs et
+  tracker corrigés. L'ancien résultat 6/18 demeure la baseline officielle.
+- Suite : recueillir CPU/RAM/GPU/VRAM + version SolidWorks ; faire un pilote
+  local en lecture seule sur un petit échantillon apparié (dessin + pièce/
+  assemblage + PDF), puis étiqueter et réserver des fichiers entiers au test.
+  Décider local vs Colab après ce pilote et selon confidentialité/performance.
+
+### 2026-12-18 — Prototype synthétique de format (128 permutations, pas SFT)
+
+- `train/build_dataset.mjs` a été conservé comme **smoke test uniquement** :
+  prompt Alice réel + fixtures d'un seul plan/run v43, séquence
+  `read_guidance → audit_drawing → analyze_view ×2 → synthèse`.
+- Les128 permutations (8 kickoffs ×4 réponses finales ×4 paires de questions)
+  ne sont PAS 128 cas indépendants : les retours des outils sont identiques et
+  les réponses finales ne sont pas vérifiées contre des preuves distinctes.
+  Le selftest prouve uniquement que le dialogue a le format/séquence attendu.
+- `train/README.md` et `IA-LOCALE.md` précisent désormais : **ne pas entraîner
+  ni téléverser la sortie synthétique**. L'étape 4 reste bloquée jusqu'à la
+  collecte et la validation de vraies données.
 
 ### 2026-12-18 — Run2 après fix contexte : 9/18 + scoring v3 (verdicts seulement)
 

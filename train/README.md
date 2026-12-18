@@ -1,52 +1,127 @@
-# Étapes 4-6 — Entraînement du modèle « alice-sw »
+# Données et entraînement — Alice / SolidWorks
 
-Pipeline complet : **dataset → LoRA (Colab) → GGUF → Ollama → ré-éval**.
-Le banc `eval/baseline.mjs` mesure avant/après (référence : **6/18**).
+## Décision immédiate : pas de compte Colab pour l'instant
 
-## Étape 4 — Dataset (FAIT, v1)
+**Je te conseille de ne pas créer de compte Colab maintenant et de ne rien y
+uploader.** Colab peut fournir un GPU pratique pour exécuter un entraînement
+QLoRA ; il ne transforme pas, à lui seul, des fichiers CAO en exemples utiles.
+Nous déciderons du lieu d'entraînement après avoir construit et validé un vrai
+petit corpus, puis comparé ce besoin aux capacités de ton PC. Les GPU gratuits
+et leur disponibilité ne sont pas garantis.
 
-```bash
-node train/build_dataset.mjs            # → train/dataset.jsonl (gitignoré)
-node train/build_dataset.mjs --selftest # vérifie le générateur
-```
+Tes centaines de PDF, `.SLDDRW`, `.SLDPRT` et `.SLDASM` sont potentiellement
+très utiles, mais **les fichiers natifs ne sont pas directement des exemples
+SFT**. Il faut les lire localement via SolidWorks/API, en extraire des faits et
+les relier à des réponses validées. Les plans de ton entreprise peuvent aussi
+être confidentiels : garder les originaux sur ton PC est le choix prudent.
+Ne téléverse aucun fichier CAO/PDF, capture ou export métier vers Google Drive,
+Colab, Hugging Face ou un autre service sans autorisation explicite.
 
-- **128 traces complètes** = 8 formulations ×4 synthèses d'or ×4 paires de
-  questions. Chaque trace : prompt système RÉEL + séquence exacte
-  `read_guidance → audit_drawing → analyze_view ×2 → synthèse conforme`.
-- Les4 synthèses d'or couvrent : verdicts terrain (M-260061-4), matière lue
-  sur la capture (règle v41), honnêteté « non vérifié », format bulletin court.
-- Amplification possible : ajouter des kickoffs/questions/finals dans
-  `build_dataset.mjs` et régénérer.
+## Rectification importante sur le « dataset de 128 traces »
 
-## Étape 5 — Entraînement (à faire sur Colab, T4 gratuit suffit)
+Le générateur précédent a produit **128 dialogues synthétiques**, mais pas
+128 exemples indépendants ou validés : ce sont les permutations de 8 textes de
+départ ×4 réponses finales ×4 paires de questions, avec **les mêmes résultats
+d'outils et le même plan de référence** dans chaque cas. Les réponses finales
+ne sont pas toutes liées à des preuves distinctes et peuvent se contredire.
+Le selftest vérifiait surtout l'ordre des outils et le format, pas la vérité des
+labels ni la diversité réelle.
 
-Le script détaillé arrive (fichier `train/colab_qlora.py`) — schéma :
+**Ne pas entraîner un modèle sur ce fichier et ne pas l'envoyer à Colab.** Le
+script `build_dataset.mjs` est conservé uniquement comme banc synthétique de
+format/protocole. Sa sortie s'appelle désormais `synthetic-smoke.jsonl` pour
+éviter de la confondre avec le futur corpus.
 
-1. **Uploader** `train/dataset.jsonl` dans Colab ;
-2. **QLoRA** sur `Qwen/Qwen2.5-3B-Instruct` (unsloth) : ~30-60 min sur T4,
-   loss uniquement sur les tours assistant (standard) ;
-3. **Export GGUF** quantifié `q4_k_m` (ou merge full pour commencer) ;
-4. **Import Ollama** sur ta machine :
-   ```powershell
-   # Modelfile :  FROM ./alice-sw-q4_k_m.gguf
-   ollama create alice-sw -f Modelfile
-   ollama list        # → alice-sw présent
-   ```
+## Pourquoi les centaines de fichiers sont utiles
 
-## Étape 6 — Ré-éval (le même banc, le même score)
+Il faut séparer trois choses :
+
+1. **Recherche documentaire locale (RAG)** — retrouver les règles, plans,
+   métadonnées et exemples pertinents au moment de la question. C'est le bon
+   endroit pour les faits propres à tes pièces et assemblages ; ils n'ont pas
+   besoin d'être « mémorisés » dans les poids du modèle.
+2. **Fine-tuning supervisé (SFT/LoRA)** — apprendre au modèle un comportement
+   répétable : sélectionner les outils, les appeler dans le bon ordre, vérifier
+   leurs résultats, puis rédiger la synthèse. Il faut des dialogues réalistes
+   avec les vrais résultats d'outils et une réponse cible correcte.
+3. **Évaluation** — mesurer sur des documents tenus à l'écart de l'entraînement.
+   Une autre formulation du même plan n'est pas un nouveau cas indépendant.
+
+Les sources peuvent s'enrichir mutuellement : le `.SLDDRW` indique les vues,
+annotations et cotes ; son PDF permet l'analyse visuelle ; le `.SLDPRT` lié
+apporte géométrie, fonctions, propriétés et matière ; le `.SLDASM` apporte
+structure, composants et relations d'assemblage. Un export texte sans lien
+entre dessin et modèle perd une partie de cette vérité terrain.
+
+## Pipeline prudent proposé
+
+### A. Inventaire local, sans envoyer les fichiers
+
+1. Relever CPU, RAM, GPU/VRAM et espace disque disponibles.
+2. Relever la version de SolidWorks et confirmer que l'accès à l'API/COM est
+   disponible sur le PC qui ouvre les documents.
+3. Compter les extensions et choisir quelques dossiers représentatifs. Au
+   départ, **ne pas scanner tout le corpus pour en téléverser le contenu**.
+
+### B. Pilote en lecture seule sur un petit échantillon
+
+Choisir environ 10–20 dossiers/cas représentatifs, idéalement avec les liens
+entre dessin, pièce et assemblage. Nous préparerons un extracteur local qui
+ne modifie ni n'enregistre les documents sources. Selon le document, il pourra
+exporter dans un dossier distinct des JSON/CSV contenant notamment :
+
+- feuilles, vues, échelles, annotations, cotes et propriétés/cartouche du dessin ;
+- références vers le modèle, configurations, matière et propriétés de pièce ;
+- fonctions/features et paramètres que l'API expose ;
+- composants, quantités, configurations et relations d'assemblage exposés par
+  l'API ;
+- PDF/captures uniquement si nécessaire pour valider les éléments visuels.
+
+L'extraction exacte dépend des versions des fichiers et de SolidWorks ; on la
+validera sur un petit échantillon avant tout lot. Les scripts devront ouvrir en
+lecture seule quand l'API le permet et écrire uniquement dans un répertoire de
+sortie séparé.
+
+### C. Étiquettes fiables et banc tenu à l'écart
+
+Pour chaque cas pilote, comparer les faits extraits à la vue du plan et faire
+valider les conclusions qui exigent un jugement d'ingénieur (par exemple : une
+cote réellement manquante, une incohérence, une hachure normale ou un axe absent
+sur une vue précise). Garder une partie des documents **entièrement hors du
+fine-tuning** pour une évaluation réaliste, séparée par fichier/projet et non
+par reformulation.
+
+Un bon exemple d'entraînement doit contenir la demande, les appels d'outils
+réels, leurs retours exacts, puis une réponse cible justifiée par ces retours.
+Les images et observations de vue doivent correspondre au même document et à la
+même vue. Aucune réponse ne doit affirmer une matière, une cote ou un défaut
+que les preuves n'établissent pas.
+
+### D. Choix de la machine, puis entraînement éventuel
+
+- Si ton PC possède un GPU compatible avec assez de VRAM, on évaluera un
+  entraînement local (souvent plus complexe à installer sous Windows ; WSL2 peut
+  être une option).
+- Sinon, Colab peut servir **seulement pour le corpus d'entraînement expurgé et
+  autorisé**. Il faut alors accepter que ce corpus soit transféré dans une
+  session cloud. La disponibilité GPU/quotas dépend du compte et du moment ; je
+  ne promets ni T4 gratuit ni durée fixe.
+- Avant entraînement : fixer un split train/validation/test par document,
+  dédupliquer et vérifier les labels. Après : exporter/importer le modèle dans
+  Ollama, puis l'évaluer sur le même banc et surtout sur des cas réels inédits.
+
+Le but n'est pas d'obtenir un gros nombre de lignes artificiellement ; c'est
+d'obtenir des exemples **différents, traçables, vrais et autorisés**. On pourra
+commencer par le retrieval et un pilote d'évaluation locale avant de décider si
+un LoRA apporte réellement un gain.
+
+## Banc synthétique de format (pas d'entraînement)
 
 ```powershell
-node eval/baseline.mjs --model alice-sw
+node train\build_dataset.mjs --selftest # vérifie la séquence/formattage
+node train\build_dataset.mjs            # écrit synthetic-smoke.jsonl (test seulement)
 ```
 
-- **Cible** : gain net sur `protocole_*` (audit + captures appelés,
-  ordre respecté) et `ligne_*` (6 lignes-verdict) — objectif ≥14/18.
-- **Si un bloc stagne** → dataset++ (étape4) : ajouter les traces qui
-  ciblent la défaillance, régénérer, ré-entraîner (itérer).
-
-## Limites connues
-
-- Le banc est **textuel** : les points d'image notent l'honnêteté, pas le
-  verdict terrain (étape7 = modèle vision dédié).
-- Le scoring juge les **lignes-verdict** uniquement (une règle citée n'est
-  pas un verdict) — voir `eval/README.md`.
+La référence d'évaluation actuellement mesurée reste `qwen2.5:3b = 6/18` sur
+le banc textuel de `eval/`. Ce score mesure l'orchestration/synthèse d'un cas
+ciblé ; il ne démontre pas encore la performance sur l'ensemble de tes plans.

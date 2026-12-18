@@ -1,4 +1,5 @@
 Millwright/
 
-# dataset SFT régénérable (node train/build_dataset.mjs)
+# Sorties synthétiques de smoke-test (PAS des datasets SFT)
 train/dataset.jsonl
+train/synthetic-smoke.jsonl
