@@ -14,8 +14,23 @@
   (dépôt `flaviensaillard/Ollama-windows`, branche `arena/a0dd8251-ollama-windows`
   + `millwright-dev`). **Pas d'accase à demander au préalable** pour un
   commit ou une PR — faire, puis rendre compte dans ce journal.
+- **2026-12-15** — L'utilisateur débute avec PowerShell : à chaque procédure,
+  fournir toutes les commandes dans l'ordre, y compris le `Set-Location` vers le
+  dépôt ; séparer très clairement commandes PowerShell et texte à saisir après
+  une invite `Read-Host` ; avancer simplement, une étape à la fois.
 
 ## Journal
+
+### 2026-12-15 — Commandes PowerShell lancées depuis le mauvais dossier
+
+- L'utilisateur a tenté `git pull` et le lanceur depuis son dossier personnel,
+  pas depuis le dépôt : PowerShell n'a trouvé ni `.git` ni le script. Le chemin
+  avec espaces a ensuite été tapé comme une commande, pas à l'invite du script.
+  Le snapshot ne s'est pas lancé et aucun document SolidWorks n'a été ouvert.
+- `train/README.md` donne maintenant toute la séquence (`Set-Location`, `git pull`,
+  lancement), et précise d'entrer le chemin complet seulement après l'invite.
+  Une préférence permanente demande de fournir toutes les lignes PowerShell dans
+  l'ordre et d'identifier clairement quand il faut coller une réponse à une invite.
 
 ### 2026-12-15 — Premier snapshot Windows : extraction peuplée, nettoyage partiel
 

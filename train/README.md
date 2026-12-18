@@ -151,14 +151,19 @@ sonde ne prétend pas encore couvrir toutes les feuilles.
 #### Snapshot local du dessin et de ses références directes
 
 Après `PILOT_OK`, la commande suivante lance une extraction brute d'**un seul**
-`.SLDDRW` (toujours un dessin à exactement une feuille) :
+`.SLDDRW` (toujours un dessin à exactement une feuille). Alice et l'application
+SolidWorks doivent rester ouvertes, mais **aucun document SolidWorks ne doit
+rester ouvert** (plans, pièces ou assemblages) :
 
 ```powershell
-# Avant : fermer tous les documents SolidWorks (plans, pièces, assemblages) sans enregistrer.
-# Laisser l'application SolidWorks lancée et visible ; ne garder aucun autre document ouvert.
+Set-Location "$env:USERPROFILE\Ollama-windows"
+git pull
 .\train\pilot_solidworks.ps1 -Snapshot
-# Saisir le chemin complet du .slddrw (le script est lancé depuis le dépôt).
 ```
+
+Quand le script affiche son invite `Chemin complet...`, colle le chemin complet
+du `.slddrw` **à cette invite**, puis appuie sur Entrée. Ne tape pas le chemin
+comme une commande après `PS>` ; l'espace dans le chemin sera alors accepté.
 
 Le snapshot suit uniquement les références vues par SolidWorks ; il ne cherche
 pas un fichier homonyme et ne scanne pas le dossier plat. Il tente d'extraire
