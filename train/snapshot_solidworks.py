@@ -1092,6 +1092,56 @@ def inspect_drawing(drawing_path: str) -> dict:
     return report
 
 
+def partial_reasons(report: dict) -> list[str]:
+    """Return non-sensitive reason codes only; never expose extracted values or names."""
+    drawing = report.get("drawing", {})
+    views = drawing.get("views", [])
+    model_reports = report.get("direct_model_references", [])
+    inspected_models = [model for model in model_reports
+                        if model.get("inspection_status") == "inspected_read_only"]
+    cleanup = report.get("cleanup", {})
+    invalid_view_statuses = {"api_error", "api_returned_none", "unexpected_result_type",
+                             "partial_api_error", "truncated"}
+    reasons = []
+    if drawing.get("view_chain_status") != "api_returned_values":
+        reasons.append("view_chain_status")
+    if any(view.get("dimensions_status") in invalid_view_statuses for view in views):
+        reasons.append("dimension_status")
+    if any(view.get("notes_status") in invalid_view_statuses for view in views):
+        reasons.append("note_status")
+    if any(view.get("annotations_status") in invalid_view_statuses for view in views):
+        reasons.append("annotation_status")
+    allowed_property_statuses = ("api_returned_values", "api_returned_empty")
+    if any(scope.get("status") not in allowed_property_statuses
+           for scope in drawing.get("property_scopes", [])):
+        reasons.append("drawing_property_status")
+    if not model_reports or any(model.get("inspection_status") != "inspected_read_only"
+                                for model in model_reports):
+        reasons.append("model_inspection_status")
+    if any(scope.get("status") not in allowed_property_statuses
+           for model in inspected_models for scope in model.get("property_scopes", [])):
+        reasons.append("model_property_status")
+    if any(model.get("feature_tree", {}).get("status") not in allowed_property_statuses
+           for model in inspected_models):
+        reasons.append("feature_tree_status")
+    errors = report.get("extraction_errors", [])
+    if errors:
+        reasons.append(f"api_errors={len(errors)}")
+    truncations = report.get("truncations", [])
+    if truncations:
+        reasons.append(f"truncations={len(truncations)}")
+    if not cleanup.get("drawing_closed_by_script"):
+        reasons.append("drawing_cleanup")
+    left_open = cleanup.get("new_references_left_open", 0)
+    if left_open:
+        reasons.append(f"reference_cleanup={left_open}")
+    if not drawing.get("source_file_unchanged_during_snapshot"):
+        reasons.append("drawing_integrity_check")
+    if any(not model.get("source_file_unchanged_during_snapshot") for model in inspected_models):
+        reasons.append("model_integrity_check")
+    return reasons
+
+
 def summarize(report: dict) -> tuple[bool, dict]:
     views = report["drawing"].get("views", [])
     dimensions = sum(len(view.get("dimensions", [])) for view in views)
@@ -1117,29 +1167,7 @@ def summarize(report: dict) -> tuple[bool, dict]:
               "features": features, "equations": equations, "properties": properties,
               "new_references_closed_read_only": cleanup.get("new_references_closed_read_only", 0),
               "new_references_left_open": cleanup.get("new_references_left_open", 0)}
-    invalid_view_statuses = {"api_error", "api_returned_none", "unexpected_result_type",
-                             "partial_api_error", "truncated"}
-    partial = (
-        report["drawing"].get("view_chain_status") != "api_returned_values"
-        or any(view.get("dimensions_status") in invalid_view_statuses for view in views)
-        or any(view.get("notes_status") in invalid_view_statuses for view in views)
-        or any(view.get("annotations_status") in invalid_view_statuses for view in views)
-        or any(scope.get("status") not in ("api_returned_values", "api_returned_empty")
-               for scope in report["drawing"].get("property_scopes", []))
-        or not model_reports
-        or any(model.get("inspection_status") != "inspected_read_only" for model in model_reports)
-        or any(scope.get("status") not in ("api_returned_values", "api_returned_empty")
-               for model in inspected_models for scope in model.get("property_scopes", []))
-        or any(model.get("feature_tree", {}).get("status") not in
-               ("api_returned_values", "api_returned_empty") for model in inspected_models)
-        or bool(report.get("extraction_errors"))
-        or bool(report.get("truncations"))
-        or not cleanup.get("drawing_closed_by_script")
-        or bool(cleanup.get("new_references_left_open"))
-        or not report["drawing"].get("source_file_unchanged_during_snapshot")
-        or any(not model.get("source_file_unchanged_during_snapshot") for model in inspected_models)
-    )
-    return partial, counts
+    return bool(partial_reasons(report)), counts
 
 
 def main() -> int:
@@ -1190,7 +1218,8 @@ def main() -> int:
     if counts["new_references_left_open"]:
         print("A model reference remains open or its close state could not be verified. Do not save it.")
     if partial:
-        print("Some API fields may be incomplete; report aggregate counts/status only, not the JSON contents.")
+        print("Partial categories (safe diagnostics): " + ", ".join(partial_reasons(report)))
+        print("Share only this line and the aggregate counters; never share the JSON.")
     return 0
 
 

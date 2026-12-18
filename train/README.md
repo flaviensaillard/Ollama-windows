@@ -185,7 +185,9 @@ Le JSON riche est écrit uniquement sous
 textes métier, cotes, fonctions et propriétés : **ne pas l'envoyer ici, dans
 Drive, dans Colab ni dans le dépôt**. La console n'affiche que des compteurs.
 Tu peux me communiquer uniquement la ligne `SNAPSHOT_WRITTEN` ou
-`SNAPSHOT_PARTIAL` et les compteurs, sans nom ni chemin privé.
+`SNAPSHOT_PARTIAL`, les compteurs et, si elle apparaît, la ligne `Partial
+categories (safe diagnostics)`. Ces diagnostics sont des catégories et des
+compteurs seulement ; ne partage aucun nom, chemin privé ni le JSON.
 
 Ce snapshot n'est ni un audit visuel ni un dataset. Il ne tranche pas la présence
 d'axes, le sens des hachures, les symboles Ø/longueur, les profondeurs de

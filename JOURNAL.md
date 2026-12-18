@@ -21,6 +21,19 @@
 
 ## Journal
 
+### 2026-12-15 — Nettoyage confirmé, diagnostic du statut partiel à préciser
+
+- Le nouvel essai Windows a confirmé `new_references_closed_read_only: 1` et
+  `new_references_left_open: 0` ; lecture seule et compteurs d'extraction inchangés.
+  Le statut reste `SNAPSHOT_PARTIAL`, donc le problème de fermeture de la référence
+  est résolu mais la cause partielle n'est pas identifiable dans l'ancien résumé.
+- Ajout d'une ligne `Partial categories (safe diagnostics)` à la console : catégories
+  générales et nombres d'erreurs/troncatures seulement, sans noms ni valeurs métier.
+  Le JSON reste privé et ne doit pas être demandé ou partagé.
+- Syntaxe vérifiée, `git diff --check` propre et 14 tests simulés réussis. Prochaine
+  étape : l'utilisateur fera `git pull` puis un seul essai ; nous lirons uniquement
+  les catégories de diagnostic et les compteurs.
+
 ### 2026-12-15 — Deuxième snapshot partiel : vérification de fermeture à fiabiliser
 
 - L'utilisateur a lancé le snapshot depuis la racine du dépôt avec les commandes

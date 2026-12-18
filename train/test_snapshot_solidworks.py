@@ -353,6 +353,40 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(cleanup["new_references_closed_read_only"], 0)
         self.assertEqual(cleanup["new_references_left_open"], 1)
 
+    def test_partial_diagnostics_expose_only_aggregate_reason_codes(self):
+        report = {
+            "drawing": {
+                "view_chain_status": "api_returned_values",
+                "views": [{
+                    "dimensions_status": "api_returned_values",
+                    "notes_status": "api_returned_values",
+                    "annotations_status": "api_returned_values",
+                }],
+                "property_scopes": [{"status": "api_returned_empty"}],
+                "source_file_unchanged_during_snapshot": True,
+            },
+            "direct_model_references": [{
+                "inspection_status": "inspected_read_only",
+                "property_scopes": [{"status": "api_returned_empty"}],
+                "feature_tree": {"status": "api_returned_empty", "features": []},
+                "equations": {"equations": []},
+                "source_file_unchanged_during_snapshot": True,
+            }],
+            "cleanup": {
+                "drawing_closed_by_script": True,
+                "new_references_closed_read_only": 1,
+                "new_references_left_open": 0,
+            },
+            "extraction_errors": [{"section": "private-name", "member": "private-value"}],
+            "truncations": [],
+        }
+        partial, _ = snapshot.summarize(report)
+        reasons = snapshot.partial_reasons(report)
+        self.assertTrue(partial)
+        self.assertEqual(reasons, ["api_errors=1"])
+        self.assertNotIn("private-name", str(reasons))
+        self.assertNotIn("private-value", str(reasons))
+
 
 if __name__ == "__main__":
     unittest.main()
