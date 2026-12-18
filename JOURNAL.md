@@ -23,12 +23,13 @@
   4 vues, 32 cotes, 2 notes, 94 annotations ; 1 référence de modèle unique,
   inspectée en lecture seule ; 43 features, 0 équation remontée, 19 propriétés.
 - Une référence nouvellement chargée est restée ouverte (`new_references_left_open: 1`).
-  L'utilisateur doit la fermer manuellement sans enregistrer ; ne pas élargir le
-  corpus ni relancer avant confirmation. L'état de l'intégrité fichier et le détail
-  de nettoyage restent à confirmer localement si nécessaire.
-- Aucun JSON, nom de document, valeur de cote, note ou propriété n'a été partagé.
-  Les compteurs prouvent une extraction structurée non vide, pas l'exactitude des
-  labels ni l'exhaustivité ; captures visuelles et validation restent requises.
+  L'utilisateur confirme l'avoir fermée manuellement et qu'aucun document SolidWorks
+  n'est ouvert maintenant. Le script a donc nécessité une fermeture manuelle ; ne
+  pas élargir le corpus ni relancer avant correction/validation du nettoyage.
+- Les indicateurs locaux d'intégrité fichier n'ont pas été communiqués ; aucun JSON
+  ni détail métier n'a été demandé ou partagé.
+- Les compteurs prouvent une extraction structurée non vide, pas l'exactitude
+  des labels ni l'exhaustivité ; captures visuelles et validation restent requises.
 
 ### 2026-12-15 — Snapshot local v1 des cotes, annotations, propriétés et features
 
