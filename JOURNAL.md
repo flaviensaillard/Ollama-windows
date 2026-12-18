@@ -21,6 +21,22 @@
 
 ## Journal
 
+### 2026-12-15 — Windows : dimensions rétablies, seul le source feuille reste ouvert
+
+- Essai Windows après `2993e2b` : toujours `SNAPSHOT_PARTIAL`, mais les
+  erreurs COM et la catégorie `dimension_status` ont disparu. La lecture reste
+  seule ; les compteurs restent stables et le nouveau diagnostic ne signale plus
+  que `drawing_sheet_property_source_status`.
+- `drawing_sheet_view_lookup=views:13,names_read:13,matches:0` confirme que la
+  collection de vues et leurs noms sont lisibles, mais qu'aucun nom retourné ne
+  correspond à `ISheet.CustomPropertyView`. Il n'existe pas de rapprochement
+  automatique suffisamment sûr ; aucun fallback vers une vue arbitraire.
+- Étape suivante : l'utilisateur vérifie localement, dans les propriétés de la
+  feuille SolidWorks, si `CustomPropertyView` référence bien une vue existante.
+  Ne pas partager le nom exact ni le JSON ; répondre seulement si le réglage
+  correspond à une vue, est vide ou ne correspond à aucune vue. Le snapshot ne
+  modifie aucun document.
+
 ### 2026-12-15 — Lookup feuille sans correspondance ; éviter le re-parcours COM redondant
 
 - Essai Windows après `2726b7a` : le statut reste `SNAPSHOT_PARTIAL`, avec
