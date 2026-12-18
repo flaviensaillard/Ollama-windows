@@ -17,6 +17,21 @@
 
 ## Journal
 
+### 2026-12-15 — Lien dessin→pièce vérifié manuellement dans SolidWorks
+
+- L'utilisateur ouvre une vue d'un `.SLDDRW`, choisit « Ouvrir la pièce » et
+  obtient le `.SLDPRT` homonyme attendu ; la pièce est affichée **Lecture seule**.
+  L'utilisateur confirme que c'est l'organisation habituelle pour les plans et
+  pièces du dossier plat.
+- Preuve utile : les dessins sont appariés aux modèles par SolidWorks, pas
+  seulement supposés identiques à cause d'un nom. Un cas pilote est confirmé ;
+  la lecture automatisée devra vérifier les références pour chaque dessin.
+- Prudence : un astérisque apparaît dans la barre de titre du dessin sur la
+  capture. S'il ne s'agit pas d'une modification volontaire, fermer le dessin
+  sans enregistrer ; la capture de la pièce, elle, indique lecture seule.
+- Suite : préparer le pilote d'extraction local, lecture seule, sur quelques
+  dessins avant d'étendre aux 74 documents.
+
 ### 2026-12-15 — Nouveau dossier d'entraînement : 312 fichiers, racine plate
 
 - L'utilisateur remplace le dossier précédent. Dernier inventaire : 77 PDF,

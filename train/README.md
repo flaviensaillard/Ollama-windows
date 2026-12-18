@@ -52,7 +52,12 @@ au total : 77 PDF, 76 DXF, 74 `.SLDDRW`, 62 `.SLDPRT`, 16 `.SLDASM` et
 sous-dossiers ; les noms de base visibles semblent regrouper certains exports
 et documents d'un même projet. Ce sont des décomptes de fichiers, **pas encore
 312 cas indépendants** : les références dessin-modèle devront être confirmées
-par SolidWorks. Les noms et chemins ne sont pas enregistrés ici.
+par SolidWorks. Les noms et chemins ne sont pas enregistrés ici. L'utilisateur a vérifié
+manuellement un premier cas : depuis une vue d'un `.SLDDRW`, « Ouvrir la pièce »
+a ouvert le `.SLDPRT` homonyme attendu ; la pièce était affichée en lecture
+seule. Il indique que la même organisation vaut pour les autres paires. Cela
+valide le principe du pilote, mais l'extraction automatisée devra encore vérifier
+les références réellement enregistrées dans chaque dessin.
 
 ## Pourquoi les centaines de fichiers sont utiles
 
