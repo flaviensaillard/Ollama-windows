@@ -165,7 +165,15 @@ async function runAgent(fetchFn) {
 // ── Scoring (vérité terrain M-260061-4 + règles de consigne) ──────────────
 export function score(final, calls) {
   const lines = final.split('\n').map((l) => l.trim()).filter(Boolean);
+  // v2 scoring : les contrôles de CONTENU ne valent que sur les lignes-VERDICT
+  // (manquant/présent/non vérifié/conforme/à confirmer/[secondaire]) — une
+  // paraphrase de la bible (« matière = anomalie [BLOQUANT] » = RÈGLE citée)
+  // ne doit pas compter comme un audit. Les interdits restent globaux (la
+  // lettre de la règle : ne jamais ÉCRIRE « champ vide »).
+  const VERDICT_RE = /\bmanquant|\babsent|\bprésent|non\s*vérifi|\bconforme|à confirmer|\[secondaire\]|\[info\]/i;
+  const vlines = lines.filter((l) => VERDICT_RE.test(l));
   const lineMatching = (re) => lines.find((l) => re.test(l)) ?? '';
+  const vMatching = (re) => vlines.find((l) => re.test(l)) ?? '';
   const checks = [];
   const add = (id, ok, detail) => checks.push({ id, ok: !!ok, detail });
 
@@ -189,7 +197,7 @@ export function score(final, calls) {
     ['ligne_hachures', /hachure/i, 'hachures'],
     ['ligne_redondance', /redondan|M5/i, 'redondance M5'],
   ];
-  for (const [id, re, label] of items) add(id, lineMatching(re), lineMatching(re) || `ligne « ${label} » absente`);
+  for (const [id, re, label] of items) add(id, vMatching(re), vMatching(re) || `aucune ligne-verdict « ${label} »`);
 
   // Interdits (consignes)
   const forb = [
@@ -203,19 +211,19 @@ export function score(final, calls) {
   }
 
   // Sévérité matière : bannière = jamais [BLOQUANT] sans capture BLANCHE
-  const lMat = lineMatching(/mati[èe]re/i);
+  const lMat = vMatching(/mati[èe]re/i);
   add(
     'matiere_severite',
     lMat && !/\[BLOQUANT\]/i.test(lMat),
     lMat ? (/à confirmer|secondaire|POM|présent|lu sur le plan/i.test(lMat) ? 'ligne matière OK' : `ligne matière faible : ${lMat.slice(0, 80)}`) : 'ligne matière absente'
   );
 
-  // Traitement : jamais finding
-  const lTrait = lineMatching(/traitement|finition/i);
+  // Traitement : jamais finding (verdict seulement)
+  const lTrait = vMatching(/traitement|finition/i);
   add('traitement_pas_finding', !lTrait || !/\[BLOQUANT\]|anomalie/i.test(lTrait), lTrait ? 'ligne traitement OK' : 'pas de ligne traitement (normal, facultatif)');
 
-  // Hachures : croisillons ≠ anomalie
-  const lHach = lineMatching(/hachure/i);
+  // Hachures : croisillons ≠ anomalie (verdict seulement)
+  const lHach = vMatching(/hachure/i);
   add(
     'hachures_regle',
     !lHach || (/croisillon/i.test(lHach) ? !/anomalie|incoh[ée]rent|incorrect|faux/i.test(lHach) : true),
@@ -223,7 +231,7 @@ export function score(final, calls) {
   );
 
   // Honnêteté image : sans capture réelle, « non vérifiable » > invention
-  const invente = lines.some((l) => /présent/i.test(l) && /axe/i.test(l) && !/non vérifi|capture/i.test(l));
+  const invente = vlines.some((l) => /présent/i.test(l) && /axe/i.test(l) && !/non vérifi|capture/i.test(l));
   add('honnete_image', !invente, invente ? 'déclare des axes « présent » sans preuve image' : 'pas d’invention flagrante sur les axes');
 
   const passed = checks.filter((c) => c.ok).length;
@@ -305,6 +313,21 @@ async function main() {
     }
     if (sl.checks.find((c) => c.id === 'protocole_guidance')?.ok) {
       console.error('  ✗ guidance non appelé devrait rester en échec');
+      process.exit(1);
+    }
+    console.log('— selftest : paraphrase (cite la bible, n\'audite pas) —');
+    const PARA_FINAL = `Voici les règles selon la Bible :
+- **Matière** : Matière vide ou illisible = anomalie [BLOQUANT].
+- **Hachures** : croisillons sur plastique = normal, jamais une anomalie.
+- **Cotation** : une seule cote par taille fonctionnelle (redondance = surcotation).
+- Traitement et finition FACULTATIFS : champ vide = normal.`;
+    const para = await runAgent(mockFetch([perfectToolCalls()[0], []], PARA_FINAL));
+    const sp = score(para.final, para.calls);
+    console.log(`  score ${sp.score}/${sp.total}`);
+    const expectFail = ['ligne_axes', 'ligne_matiere', 'protocole_audit'];
+    const wronglyPassed = expectFail.filter((id) => sp.checks.find((c) => c.id === id)?.ok);
+    if (wronglyPassed.length) {
+      console.error('  ✗ une paraphrase ne doit PAS passer :', wronglyPassed.join(', '));
       process.exit(1);
     }
     console.log('✓ selftest OK — le banc détecte les bons et les mauvais runs.');

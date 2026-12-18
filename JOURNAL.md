@@ -17,6 +17,23 @@
 
 ## Journal
 
+### 2026-12-18 — Run2 après fix contexte : 9/18 + scoring v3 (verdicts seulement)
+
+- **Run2 (ctx 8192)** : **9/18** — progrès : `read_guidance` appelé en
+  1er (protocole amorcé) MAIS le modèle **s'arrête là** et livre un Résumé
+  de la bible au lieu d'un audit (0 `audit_drawing`, 0 capture, synthèse =
+  paraphrase des règles). Diagnostic affiné : le modèle ne **poursuit pas**
+  le protocole — il « répond » dès le premier outil.
+- **Scoring v3 (fiabilisé)** : les contrôles de contenu ne valent que sur
+  les **lignes-verdict** (manquant/présent/non vérifié/conforme/à
+  confirmer/[secondaire]) — une règle CITÉE (« matière = anomalie
+  [BLOQUANT] ») ne passe plus pour un verdict ; interdits = globaux (la
+  lettre : ne jamais ÉCRIRE « champ vide »). Selftests : parfait18/18,
+  fautif5/18, boucleur15/18, paraphrase6/18 détectée ✓.
+- Score honnête du run2 sous v3 ≈ **6/18** → le plafond CONFIG est
+  atteint : **l'entraînement (étape4-5) = le vrai levier** (sélection
+  d'outil + convergence).
+
 ### 2026-12-18 — Baseline qwen2.5:3b = 7/18 + banc v2 (final forcé)
 
 - **Premier run du banc sur la machine utilisateur** (Ollama local) :
