@@ -46,12 +46,13 @@ format/protocole. Sa sortie s'appelle désormais `synthetic-smoke.jsonl` pour
 
 ## Inventaire local reçu
 
-L'inventaire par extension communiqué par l'utilisateur contient **272 fichiers**
-au total : 73 PDF, 63 DXF, 63 `.SLDDRW`, 54 `.SLDPRT`, 15 `.SLDASM`, 2 STEP,
-1 XLS et 1 XLSX. La taille cumulée rapportée est d'environ 0,29 Gio. Ce sont
-des décomptes de fichiers, **pas encore 272 cas indépendants** : doublons,
-liens dessin-modèle et appartenances à un même projet restent à identifier.
-Les noms et chemins ne sont pas enregistrés ici.
+Dernier inventaire par extension communiqué par l'utilisateur : **312 fichiers**
+au total : 77 PDF, 76 DXF, 74 `.SLDDRW`, 62 `.SLDPRT`, 16 `.SLDASM` et
+7 STEP, pour environ **0,274 Gio**. Tous sont dans un même dossier, sans
+sous-dossiers ; les noms de base visibles semblent regrouper certains exports
+et documents d'un même projet. Ce sont des décomptes de fichiers, **pas encore
+312 cas indépendants** : les références dessin-modèle devront être confirmées
+par SolidWorks. Les noms et chemins ne sont pas enregistrés ici.
 
 ## Pourquoi les centaines de fichiers sont utiles
 

@@ -17,6 +17,18 @@
 
 ## Journal
 
+### 2026-12-15 — Nouveau dossier d'entraînement : 312 fichiers, racine plate
+
+- L'utilisateur remplace le dossier précédent. Dernier inventaire : 77 PDF,
+  76 DXF, 74 `.SLDDRW`, 62 `.SLDPRT`, 16 `.SLDASM`, 7 STEP ; **312 fichiers**,
+  environ **0,274 Gio**. Tous dans un seul dossier, sans sous-dossiers.
+- La capture montre des noms de base communs entre certains dessins, pièces,
+  PDF et DXF ; elle suggère un bon groupement candidat, sans prouver les
+  références SolidWorks réelles. Ne pas copier les noms de projets dans le repo.
+- Le compte-rendu précédent (272 fichiers, ancien dossier) est historique et
+  remplacé par celui-ci. Pour le pilote : utiliser le nouveau dossier, d'abord
+  quelques `.SLDDRW`, vérifier leurs modèles référencés dans SolidWorks 2023 SP5.
+
 ### 2026-12-15 — Inventaire local : 272 fichiers CAO et exports
 
 - Résultat communiqué par l'utilisateur : 73 PDF, 63 DXF, 63 `.SLDDRW`,
