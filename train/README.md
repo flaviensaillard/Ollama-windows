@@ -171,27 +171,25 @@ les vues/échelles, cotes et fragments de texte, notes/annotations et propriét�
 générales du dessin. `GetDisplayDimensions` est la source primaire des cotes ;
 le parcours des annotations ne sert de repli pour ces cotes que si cette source
 échoue ou reste incomplète, afin d'éviter une seconde lecture COM redondante.
-Les annotations et les notes restent parcourues. Le schéma v4 lit en lecture
-seule le nominal par la propriété `IDimension.SystemValue`, et ne tente
+Les annotations et les notes restent parcourues. Le schéma v5 lit en lecture
+seule le nominal par la propriété `IDimension.SystemValue`, et n’essaie
 `GetSystemValue2(configuration)` qu’en repli si cette propriété est indisponible ;
-la source retenue est enregistrée. Ce changement répond au snapshot v3 réel, où
-`GetSystemValue2("")` a renvoyé `0.0` avec un état API pourtant valide ; une valeur
-retournée par l’API n’est donc pas, à elle seule, une preuve de nominal exploitable.
-Le schéma v4 relève aussi le type
-(`IDimension.GetToleranceType`) et les extrema absolus (`IDimension.Tolerance` →
-`ITolerance.GetMinValue` / `GetMaxValue`). En liaison pywin32 tardive, ces deux
-membres sont des propriétés sans argument, pas des méthodes forcées. Ils
-représentent les extrêmes complets de la cote, **pas** les écarts inférieur et
-supérieur par rapport au nominal. Les nombres restent dans les unités système
-SolidWorks (mètres pour les longueurs, radians pour les angles) ; aucun code
-d’énumération n’est traduit, aucune norme n’est appliquée et aucune valeur
-absente n’est remplacée par zéro. Les états et sources d’API sont conservés.
-Le premier essai réel v2 avait retourné `AttributeError` pour
-`GetLowerTolValue` / `GetUpperTolValue`. Le nouvel essai v3 a fait disparaître
-ces erreurs de tolérance, mais ses nominaux tous nuls empêchent d’exploiter ou de
-comparer les extrema. La seule erreur v3 restante est un `GetText` qui peut
-laisser le texte de cote incomplet ; un statut partiel n’est pas un verdict sur
-le dessin. La source nominale v4 doit encore être validée en COM sur Windows.
+la source retenue est enregistrée. Cette voie a fourni des nominaux non nuls lors
+du contrôle COM v4, contrairement à `GetSystemValue2("")` dans le snapshot v3.
+Le schéma relève aussi le type (`IDimension.GetToleranceType`) et conserve les
+retours bruts de `ITolerance.GetMinValue` / `GetMaxValue` sous des champs neutres
+`api_min_value` / `api_max_value`. En liaison pywin32 tardive, ces deux membres
+sont des propriétés sans argument. Dans le JSON v4, leurs valeurs ne brackettent
+pas les nominaux : elles ressemblent à des écarts de tolérance, mais leur
+sémantique exacte n’est pas encore établie. La v5 ne les traite donc ni comme
+limites absolues ni comme déviations confirmées, et ne les combine pas au nominal.
+Les nombres restent dans les unités système SolidWorks (mètres pour les longueurs,
+radians pour les angles) ; les codes d’énumération ne sont pas traduits, aucune
+norme n’est appliquée et aucune valeur absente n’est remplacée par zéro. Le premier
+essai réel v2 avait retourné `AttributeError` pour `GetLowerTolValue` /
+`GetUpperTolValue` ; les getters min/max de v4 ne signalent plus d’erreur.
+Le seul diagnostic v4 restant est un `GetText` qui peut laisser le texte de cote
+incomplet ; un statut partiel n’est pas un verdict sur le dessin.
 
 Pour les informations associées à une feuille, il rapproche
 [`ISheet.CustomPropertyView`](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~CustomPropertyView.html)

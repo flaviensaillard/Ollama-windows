@@ -477,12 +477,11 @@ class SnapshotReader:
         return values, states, status, display_dimension
 
     def dimension_tolerance_record(self, dimension, section: str) -> dict:
-        """Read tolerance type and absolute min/max values without editing the dimension.
+        """Read tolerance type and raw ITolerance min/max values without editing.
 
-        SolidWorks exposes tolerance type through IDimension and dimension
-        extrema through its Tolerance object. GetMinValue/GetMaxValue are
-        niladic dispatch properties in the late-bound API. Preserve their raw
-        system-unit values; do not mislabel them as deviations from nominal,
+        GetMinValue/GetMaxValue are niladic dispatch properties in the late-bound
+        API. Preserve their raw system-unit values and method names; do not assume
+        they are absolute dimension limits or signed deviations from nominal,
         map enum numbers to names, or infer absent values as zero.
         """
         context = "dimension_tolerance"
@@ -491,14 +490,14 @@ class SnapshotReader:
             "tolerance_type_api": None,
             "tolerance_type_api_state": "not_attempted",
             "tolerance_object_api_state": "not_attempted",
-            "minimum_dimension_api_value": None,
-            "minimum_dimension_api_state": "not_attempted",
-            "maximum_dimension_api_value": None,
-            "maximum_dimension_api_state": "not_attempted",
+            "api_min_value": None,
+            "api_min_value_state": "not_attempted",
+            "api_max_value": None,
+            "api_max_value_state": "not_attempted",
             "value_unit_note": (
-                "Raw API values use the same system-unit basis as system_value "
-                "(metres for length, radians for angle). GetMinValue/GetMaxValue "
-                "are absolute dimension extrema, not deviations from nominal."
+                "Raw ITolerance.GetMinValue/GetMaxValue values use the same system-unit "
+                "basis as system_value (metres for length, radians for angle). Their "
+                "relation to nominal and limit semantics are not interpreted here."
             ),
             "source_methods": [],
         }
@@ -539,9 +538,9 @@ class SnapshotReader:
         else:
             result["tolerance_object_api_state"] = "api_returned_value"
             result["source_methods"].append("IDimension.Tolerance")
-            for label, member in (
-                ("minimum_dimension_api_value", "GetMinValue"),
-                ("maximum_dimension_api_value", "GetMaxValue"),
+            for label, state_key, member in (
+                ("api_min_value", "api_min_value_state", "GetMinValue"),
+                ("api_max_value", "api_max_value_state", "GetMaxValue"),
             ):
                 # These are niladic properties, not dispatch methods: do not
                 # force _FlagAsMethod before reading them.
@@ -549,7 +548,6 @@ class SnapshotReader:
                     tolerance, "ITolerance", member,
                     section=section, error_context=context,
                 )
-                state_key = label.replace("_api_value", "_api_state")
                 if not ok_value:
                     result[state_key] = "api_error"
                 elif raw_value is None:
@@ -566,8 +564,8 @@ class SnapshotReader:
         states = (
             result["tolerance_type_api_state"],
             result["tolerance_object_api_state"],
-            result["minimum_dimension_api_state"],
-            result["maximum_dimension_api_state"],
+            result["api_min_value_state"],
+            result["api_max_value_state"],
         )
         if all(state == "api_returned_value" for state in states):
             result["status"] = "api_returned_values"
@@ -1446,7 +1444,7 @@ def inspect_drawing(drawing_path: str) -> dict:
         else:
             raise RuntimeError("SolidWorks returned an unexpected sheet-list type")
         if len(sheet_names) != 1:
-            raise RuntimeError("Snapshot v4 accepts exactly one sheet; no snapshot was inspected")
+            raise RuntimeError("Snapshot v5 accepts exactly one sheet; no snapshot was inspected")
         sheet_name = sheet_names[0]
 
         # Snapshot only the views directly in this drawing; never search the folder
@@ -1579,7 +1577,7 @@ def inspect_drawing(drawing_path: str) -> dict:
             reader.truncations.append("extraction_error_detail_limit")
         drawing_material_api = []
         report = {
-            "schema": "alice-solidworks-local-snapshot-v4",
+            "schema": "alice-solidworks-local-snapshot-v5",
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "status": "unreviewed_local_snapshot",
             "drawing": {
