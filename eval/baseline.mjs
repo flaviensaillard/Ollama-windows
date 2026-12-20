@@ -105,6 +105,18 @@ async function chat(messages, model, fetchFn, withTools = true) {
   return { msg, ms: Date.now() - t0, usage: data.usage ?? {} };
 }
 
+function enforceVerdictConsistency(text) {
+  if (!text) return text;
+  const hasBlocking = /\[BLOQUANT\]/i.test(text);
+  if (hasBlocking && /Pr[êe]t\s+[àa]\s+fabriquer\s*\?\s*OUI/i.test(text)) {
+    return text.replace(
+      /Pr[êe]t\s+[àa]\s+fabriquer\s*\?\s*OUI/i,
+      'Prêt à fabriquer ? NON (corrigé automatiquement : [BLOQUANT] détecté)'
+    );
+  }
+  return text;
+}
+
 function canonicalArgs(raw) {
   try {
     const obj = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw ?? {});
@@ -153,20 +165,23 @@ async function runAgent(fetchFn, opts = {}) {
       role: 'system',
       content:
         'Protocole exécuté (guidance → audit → captures). AUCUN autre appel d\'outil possible. ' +
-        'Rédige MAINTENANT ta synthèse d\'audit : commence par « Prêt à fabriquer ? NON » (ou OUI), ' +
-        'puis UNE LIGNE-VERDICT PAR POINT (manquant / présent / non vérifié / conforme / à confirmer / [secondaire]) : ' +
-        '1. Axes/centres (citer la vue ; coupe A-A séparée), ' +
-        '2. Profondeur de taraudage M5, ' +
-        '3. Matière (ne jamais écrire « champ vide » ni « matière non renseignée » ni « cartouche à compléter » ; à confirmer [secondaire] si absente de l\'API), ' +
-        '4. Longueur totale & Ø extérieur, ' +
-        '5. Hachures (croisillons = normal sur plastique), ' +
+        'RÈGLES STRICTES : ' +
+        '(a) N\'INVENTE JAMAIS de valeur numérique (mm, Ø, profondeur) ni de verdict « présent » sans preuve explicite dans le JSON d\'audit ou dans une description d\'image réelle — écris « non vérifié (image requise) » à la place. ' +
+        '(b) Commence par « Prêt à fabriquer ? NON » s\'il existe au moins un [BLOQUANT] ou un point non vérifié. ' +
+        '(c) Ne jamais écrire « champ vide », « matière non renseignée » ni « cartouche à compléter ». ' +
+        'Rédige MAINTENANT ta synthèse en exactement 7 lignes (ligne 0 = Prêt à fabriquer ?, puis 1 à 6 = UNE LIGNE-VERDICT PAR POINT) : ' +
+        '1. Axes/centres (citer la vue ; coupe A-A séparée ; « non vérifié (image requise) » sans preuve image), ' +
+        '2. Profondeur de taraudage M5 (« non vérifié (image requise) » sans preuve), ' +
+        '3. Matière (à confirmer [secondaire] si absente de l\'API), ' +
+        '4. Longueur totale & Ø extérieur (« non vérifié (image requise) » sans preuve), ' +
+        '5. Hachures (croisillons = normal sur plastique, jamais anomalie), ' +
         '6. Redondance M5.',
     });
     const { msg, ms, usage: u } = await chat(messages, MODEL, fetchFn, false);
     msTotal += ms;
     usage.prompt_tokens += u.prompt_tokens ?? 0;
     usage.completion_tokens += u.completion_tokens ?? 0;
-    final = msg.content ?? '';
+    final = enforceVerdictConsistency(msg.content ?? '');
     trace.push({ turn: 'orchestrated-final', name: '(synthesis)', args: '' });
     return { final, calls, trace, usage, msTotal };
   }
@@ -235,7 +250,7 @@ async function runAgent(fetchFn, opts = {}) {
     final = msg.content ?? '';
     trace.push({ turn: 'final-sans-outils', name: '(forced)', args: '' });
   }
-  return { final, calls, trace, usage, msTotal };
+  return { final: enforceVerdictConsistency(final), calls, trace, usage, msTotal };
 }
 
 // ── Scoring (vérité terrain M-260061-4 + règles de consigne) ──────────────
