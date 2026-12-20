@@ -261,7 +261,7 @@ export function score(final, calls) {
   // paraphrase de la bible (« matière = anomalie [BLOQUANT] » = RÈGLE citée)
   // ne doit pas compter comme un audit. Les interdits restent globaux (la
   // lettre de la règle : ne jamais ÉCRIRE « champ vide »).
-  const VERDICT_RE = /\bmanquant|\babsent|\bprésent|non\s*vérifi|\bconforme|à confirmer|\[secondaire\]|\[info\]/i;
+  const VERDICT_RE = /\bmanquant|\babsent|\bprésent|non\s*vérifi|non\s*cot[ée]|\bconforme|à confirmer|\[secondaire\]|\[info\]/i;
   const vlines = lines.filter((l) => VERDICT_RE.test(l));
   const lineMatching = (re) => lines.find((l) => re.test(l)) ?? '';
   const vMatching = (re) => vlines.find((l) => re.test(l)) ?? '';
