@@ -1,0 +1,95 @@
+From c56ca25655706392deb434de2e632cf659d400ae Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:02:09 +0000
+Subject: [PATCH] feat: presets gratuits Groq + Gemini (quick-fill)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Deux remplaçants gratuits sans carte pour la saturation z.ai (déc2026) :
+
+- Groq (recommandé) : https://api.groq.com/openai/v1 — gpt-oss-120b/20b,
+  qwen3.8-27b ;30 req/min,1000 req/jour,200K tokens/jour (cache non compté) ;
+  le plus rapide ; SANS vision (texte seul → décocher « gère les images »).
+- Gemini (AI Studio) : https://generativelanguage.googleapis.com/v1beta/openai —
+  flash-lite500 req/jour (recommandé),3.8 Flash ~20 req/jour, hydrogen/gemma4
+  avec vision ; quota par projet, prompts gratuits utilisés par Google.
+
++1 test (résolution URL + suggestedModel) — TC0, npm169/6 (= baseline).
+---
+ src/shared/presets.ts  | 36 ++++++++++++++++++++++++++++++++++++
+ tests/presets.test.mjs | 14 ++++++++++++++
+ 2 files changed, 50 insertions(+)
+
+diff --git a/src/shared/presets.ts b/src/shared/presets.ts
+index 53265e5..dda02a4 100644
+--- a/src/shared/presets.ts
++++ b/src/shared/presets.ts
+@@ -136,6 +136,42 @@ export const PROVIDERS: ProviderPreset[] = [
+     contextWindow: 128_000,
+     maxTokens: 32_768,
+   },
++  {
++    // Groq Free (déc2026) : sans carte,30 req/min,1000 req/jour,200K tokens/jour
++    // (les tokens en CACHE ne comptent pas → gros schema d'outils quasi gratuit).
++    // Très rapide (chip dédié). Modeles TEXT SEULS → décocher « gère les images ».
++    id: 'groq',
++    name: 'Groq (gratuit)',
++    urls: { openai: 'https://api.groq.com/openai/v1' },
++    models: [
++      { label: 'GPT-OSS 120B (recommandé)', value: 'openai/gpt-oss-120b' },
++      { label: 'GPT-OSS 20B', value: 'openai/gpt-oss-20b' },
++      { label: 'Qwen 3.8 27B', value: 'qwen/qwen3.8-27b' },
++    ],
++    suggestedModel: 'openai/gpt-oss-120b',
++    supportsTools: true,
++    contextWindow: 131_072,
++    maxTokens: 32_768,
++  },
++  {
++    // Gemini free via AI Studio (déc2026) : sans carte, quota PAR PROJET non publié
++    // (mesures communautaires : Flash ≈20 req/jour, Flash-Lite ≈15/min +500/jour).
++    // OpenAI-compatible : chat + outils + VISION. Les prompts gratuits servent à
++    // améliorer les produits Google (termes du tier gratuit).
++    id: 'gemini',
++    name: 'Gemini (gratuit)',
++    urls: { openai: 'https://generativelanguage.googleapis.com/v1beta/openai' },
++    models: [
++      { label: 'Gemini 3.5 Flash-Lite (500 req/jour, recommandé)', value: 'gemini-3.5-flash-lite' },
++      { label: 'Gemini 3.8 Flash (plus fort, ~20 req/jour)', value: 'gemini-3.8-flash' },
++      { label: 'Gemini 4 Hydrogen (vision)', value: 'gemini-4-hydrogen' },
++      { label: 'Gemma 4 31B (vision)', value: 'gemma-4-31b-it' },
++    ],
++    suggestedModel: 'gemini-3.5-flash-lite',
++    supportsTools: true,
++    contextWindow: 1_048_576,
++    maxTokens: 65_536,
++  },
+   {
+     id: 'ollama',
+     name: 'Ollama (local)',
+diff --git a/tests/presets.test.mjs b/tests/presets.test.mjs
+index 4657a69..101ade6 100644
+--- a/tests/presets.test.mjs
++++ b/tests/presets.test.mjs
+@@ -135,3 +135,17 @@ test('presets: quick-fill uses the URL for the selected protocol', () => {
+   assert.ok(providersFor('anthropic').every((p) => p.urls.anthropic));
+   assert.equal(providersFor('anthropic').some((p) => p.id === 'openai'), false);
+ });
++
++test('presets: free providers (Groq, Gemini) resolve with their models', () => {
++  assert.equal(providerForURL('https://api.groq.com/openai/v1')?.id, 'groq');
++  assert.equal(providerForURL('https://generativelanguage.googleapis.com/v1beta/openai')?.id, 'gemini');
++  const gq = modelOptions('openai', 'https://api.groq.com/openai/v1').map((m) => m.value);
++  assert.ok(gq.includes('openai/gpt-oss-120b'), 'Groq liste gpt-oss-120b');
++  const gm = modelOptions('openai', 'https://generativelanguage.googleapis.com/v1beta/openai').map((m) => m.value);
++  assert.ok(gm.includes('gemini-3.5-flash-lite'), 'Gemini liste flash-lite');
++  for (const id of ['groq', 'gemini']) {
++    const p = PROVIDERS.find((x) => x.id === id);
++    assert.ok(p.models.some((m) => m.value === p.suggestedModel), `${id}: suggestedModel listé`);
++    assert.equal(p.supportsTools, true, `${id}: outils`);
++  }
++});
+-- 
+2.39.5
+

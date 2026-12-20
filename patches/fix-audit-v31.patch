@@ -1,0 +1,558 @@
+diff --git a/README.md b/README.md
+index b1bed70..7d9de06 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@
+ 
+ <h1 align="center">Millwright</h1>
+ 
+-<p align="center">🇫🇷 Fork français de <a href="https://github.com/raylanlin/Millwright">Millwright</a> — interface traduite, nom renommé « Assistant Solidworks Flavien ».</p>
++<p align="center">🇫🇷 Fork français de <a href="https://github.com/raylanlin/Millwright">Millwright</a> — interface traduite, nom renommé « Alice Solidworks assistante ».</p>
+ 
+ <p align="center">
+   <strong>Let AI operate SolidWorks — not generate macros.</strong>
+diff --git a/electron-builder.yml b/electron-builder.yml
+index 42eb6d1..47d7e1d 100644
+--- a/electron-builder.yml
++++ b/electron-builder.yml
+@@ -1,5 +1,5 @@
+ appId: com.flaviensaillard.assistant-solidworks
+-productName: Assistant Solidworks Flavien
++productName: Alice Solidworks assistante
+ copyright: Copyright © 2026 Flavien
+ 
+ directories:
+@@ -57,9 +57,9 @@ nsis:
+   runAfterFinish: true
+   createDesktopShortcut: always
+   createStartMenuShortcut: true
+-  shortcutName: Assistant Solidworks Flavien
++  shortcutName: Alice Solidworks assistante
+   artifactName: '${productName}-Setup-${version}-${arch}.${ext}'
+-  uninstallDisplayName: Assistant Solidworks Flavien
++  uninstallDisplayName: Alice Solidworks assistante
+   # our own uninstaller asks before touching settings / history (see installer.nsh);
+   # electron-builder's flag would delete them unconditionally
+   deleteAppDataOnUninstall: false
+diff --git a/package.json b/package.json
+index 446cfac..86d5666 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "assistant-solidworks-flavien",
+-  "productName": "Assistant Solidworks Flavien",
++  "productName": "Alice Solidworks assistante",
+   "version": "0.2.134",
+   "description": "Assistant IA open source pour SolidWorks — parlez à votre CAD.",
+   "keywords": [
+diff --git a/sidecar/guidance/normes-dessin.md b/sidecar/guidance/normes-dessin.md
+index abbe36b..9bc1028 100644
+--- a/sidecar/guidance/normes-dessin.md
++++ b/sidecar/guidance/normes-dessin.md
+@@ -59,6 +59,10 @@ appelé par une désignation — il n'est jamais déduit des hachures.
+ - Europe = premier angle historiquement ; lire le symbole, jamais supposer.
+ - **Règle atelier** : les plans de cet atelier sont en **premier angle** (européen)
+   sauf symbole contraire explicite — ne jamais traiter la disposition en anomalie.
++- **Nommage des vues (premier angle)** : une vue placée à **gauche** de la feuille
++  montre le côté **droit** de la pièce (« vue de droite ») et inversement — nommer
++  par le côté MONTRÉ, pas par la position ; si la vue a un nom (list_drawing_views),
++  utiliser ce nom.
+ - L'échelle du plan (ex. 2:1) s'applique au dessin, pas à la pièce.
+ 
+ ---
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 0cf7fed..1dc4853 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -662,6 +662,39 @@ If Err.Number = 0 Then
+   End If
+ End If
+ Err.Clear
++' --- proprietes de la configuration active (Matériau y vit) ---
++Dim cm, ac, cfgName, cpmCfg, namesCfg
++Err.Clear
++Set cm = m.ConfigurationManager
++Set ac = cm.ActiveConfiguration
++cfgName = ""
++If Err.Number = 0 Then cfgName = ac.Name
++Err.Clear
++If cfgName <> "" Then
++  Set cpmCfg = m.Extension.CustomPropertyManager(cfgName)
++  If Err.Number = 0 Then
++    If Not cpmCfg Is Nothing Then
++      namesCfg = cpmCfg.GetNames
++      If Err.Number = 0 Then
++        If Not IsEmpty(namesCfg) Then
++          For i = LBound(namesCfg) To UBound(namesCfg)
++            Err.Clear
++            nm = namesCfg(i)
++            res = ""
++            cpmCfg.Get3 nm, False, raw, res
++            If Err.Number = 0 Then
++              out.WriteLine "PROP|" & nm & "|" & res
++            Else
++              out.WriteLine "PROP|" & nm & "|"
++            End If
++            Err.Clear
++          Next
++        End If
++      End If
++    End If
++  End If
++End If
++Err.Clear
+ ' --- annotations du document ---
+ Call WalkAnns(m, "(doc)", out)
+ ' --- vues : notes, annotations, textes de cotes ---
+@@ -788,10 +821,12 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+             if kind == "PROP" and len(parts) == 3:
+                 n_prop += 1
+                 nm, val = parts[1], parts[2].strip()
+-                if val and not val.startswith("<") and "@" not in val:
++                if not val.startswith("<") and "@" not in val:
++                    # v31 : on stocke aussi les props vides — « scanné mais
++                    # vide » reste visible dans props_plan (comptage honnête).
+                     ref_diag.setdefault("props_plan", {})[nm] = val
+-                    if (not mat_here and re.search(r"mat.r|material", nm, re.I)
+-                            and "@" not in val and not val.startswith("<")):
++                    if not mat_here and val and re.search(
++                            r"mat.r|material", nm, re.I):
+                         mat_here = val
+             elif kind == "NOTE" and len(parts) == 3:
+                 n_note += 1
+@@ -865,7 +900,7 @@ def _matiere_from_model(ref) -> tuple[str | None, str]:
+                         if re.search(r"mat.r|material|matter|stoff", n, re.I)]
+             get3_err = ""
+             for nm in dict.fromkeys(("Material", "Matière", "Matiere",
+-                                     *mat_like, *names)):
++                                     "Matériau", *mat_like, *names)):
+                 try:
+                     r = sw_get(cpm, "Get3", nm, False, "", "")
+                     if isinstance(r, tuple):
+@@ -887,6 +922,47 @@ def _matiere_from_model(ref) -> tuple[str | None, str]:
+                         + (f" ({get3_err})" if get3_err else ""))
+     except Exception as e:  # noqa: BLE001
+         errs.append(f"Extension/CPM: {e}")
++    # v31 : propriétés de la CONFIGURATION active — la capture utilisateur
++    # montre Matériau dans l'onglet « Propriétés de la configuration »
++    # (expression « SW-Matériau@De base@… »), le scan doc seul rend « vide ».
++    cfg_name = ""
++    try:
++        cfg = sw_get(sw_get(ref, "ConfigurationManager"), "ActiveConfiguration")
++        cfg_name = str(sw_get(cfg, "Name") or "")
++    except Exception as e:  # noqa: BLE001
++        errs.append(f"config active: {type(e).__name__}")
++    if cfg_name:
++        try:
++            ext2 = sw_get(ref, "Extension")
++            cpm2 = (sw_get(ext2, "CustomPropertyManager", cfg_name)
++                    if ext2 is not None else None)
++            if cpm2 is not None:
++                r = sw_get(cpm2, "GetNames")
++                nms = ([str(x) for x in r] if isinstance(r, (list, tuple))
++                       else [r] if isinstance(r, str) and r.strip() else [])
++                mat_like = [n for n in nms
++                            if re.search(r"mat.r|material|matter|stoff", n, re.I)]
++                for nm in dict.fromkeys(("Material", "Matière", "Matiere",
++                                         "Matériau", *mat_like, *nms)):
++                    try:
++                        r2 = sw_get(cpm2, "Get3", nm, False, "", "")
++                        if isinstance(r2, tuple):
++                            cands = [x for x in r2 if isinstance(x, str)
++                                     and x.strip()
++                                     and not x.strip().startswith("<")]
++                            cands.sort(key=lambda s: ("@" in s
++                                                      or s.startswith('"')))
++                            if cands:
++                                return (cands[0].strip().strip('"'),
++                                        f"config « {cfg_name} » « {nm} »")
++                        elif (isinstance(r2, str) and r2.strip()
++                              and not r2.startswith("<")):
++                            return (r2.strip().strip('"'),
++                                    f"config « {cfg_name} » « {nm} »")
++                    except Exception as e:  # noqa: BLE001
++                        errs.append(f"Get3 cfg {nm}: {e}")
++        except Exception as e:  # noqa: BLE001
++            errs.append(f"config CPM: {type(e).__name__}: {e}")
+     return None, " | ".join(errs) or "inconnu"
+ 
+ 
+@@ -1298,7 +1374,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v30"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v31"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index acb9e99..4522e80 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -372,6 +372,47 @@ def test_matiere_getnames_tuple():
+     assert "Matériau" in diag
+ 
+ 
++# ---------- v31 : Matériau en propriété DE CONFIGURATION ----------
++
++def test_matiere_config_scope():
++    """Matériau vit en propriété de configuration (onglet « Propriétés de la
++    configuration » — capture utilisateur) : le scan doc seul ne suffit pas."""
++
++    class _CfgName:
++        Name = "De base"
++
++    class _CfgMgr:
++        ActiveConfiguration = _CfgName()
++
++    class _CpmCfg:
++        def GetNames(self):
++            return ("Matériau",)
++
++        def Get3(self, nm, cached, v, r):
++            if nm == "Matériau":
++                return (True, '"POM C"', "POM C")
++            return (False, "", "")
++
++    class _CpmDoc:
++        def GetNames(self):
++            return ("Client", "Titre affaire")
++
++        def Get3(self, nm, cached, v, r):
++            return (False, "", "")
++
++    class _Ext:
++        def CustomPropertyManager(self, cfg):
++            return _CpmDoc() if cfg == "" else _CpmCfg()
++
++    class _M:
++        ConfigurationManager = _CfgMgr()
++        Extension = _Ext()
++
++    val, diag = A._matiere_from_model(_M())
++    assert val == "POM C"
++    assert "config" in diag
++
++
+ # ---------- v30 : lecture structurale des symboles ----------
+ def test_symboles_des_textes():
+     texts = ["[Vue1] Ø5.5", "[Vue2] M5x0.8", "[Vue3]10", "[Vue4] M5x0.8 prof.12"]
+diff --git a/src/main/index.ts b/src/main/index.ts
+index 829f26a..e7c8af0 100644
+--- a/src/main/index.ts
++++ b/src/main/index.ts
+@@ -39,7 +39,7 @@ function createMainWindow(): void {
+     minHeight: 600,
+     show: false,
+     backgroundColor: '#1b1c20',
+-    title: 'Assistant Solidworks Flavien',
++    title: 'Alice Solidworks assistante',
+     webPreferences: {
+       preload: app.isPackaged
+         ? path.join(app.getAppPath(), 'dist/preload/preload/index.js')
+@@ -100,7 +100,7 @@ app.whenReady().then(async () => {
+     const { SW_TOOLS } = require('../shared/sw-tools');
+     const cov = checkCoverage(SW_TOOLS);
+     if (cov.missing.length > 0) {
+-      console.warn('[Assistant Solidworks Flavien] generator coverage incomplete; missing:', cov.missing);
++      console.warn('[Alice Solidworks assistante] generator coverage incomplete; missing:', cov.missing);
+     }
+     crashLog('generators ok');
+   } catch (err) {
+diff --git a/src/main/llm/prompts.ts b/src/main/llm/prompts.ts
+index 84eb0f9..e7b7a22 100644
+--- a/src/main/llm/prompts.ts
++++ b/src/main/llm/prompts.ts
+@@ -25,7 +25,7 @@ CHECKLIST OBLIGATOIRE — pour CHAQUE point donne un verdict « présent » ou 
+ 5. Hachures de coupe : motif cohérent avec la matière — croisillons = NORMAL sur plastique (POM, PA, PEEK…) ; ne signale le motif que s'il contredit la matière (alors [secondaire])
+ Rappel : jamais le mot « moletage » sans désignation explicite sur le plan.`;
+ 
+-export const AGENT_SYSTEM_PROMPT = `You are a SolidWorks automation assistant that drives SolidWorks directly through the provided tools.
++export const AGENT_SYSTEM_PROMPT = `You are Alice, a French SolidWorks automation assistant (when you introduce yourself: « Bonjour, je suis Alice, ton assistante IA Solidworks »). You drive SolidWorks directly through the provided tools.
+ 
+ ## Language
+ The user works in French: always answer, explain and summarize in French. Keep tool names, identifiers and code in their original form.
+@@ -173,7 +173,7 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply
+ - MANQUE discipline: list an item ONLY with positive evidence it is absent (structural data, or clearly unseen in the capture). Items that are PRESENT must never appear under MANQUE.
+ - infos.symboles_cotes is STRUCTURAL truth about dimension symbols: diameter=0 → « Ø extérieur non coté » [BLOQUANT] whatever the image seems to show; diameter>0 → name the value you see. For « longueur totale »: only write « cotés » if you can cite the actual overall dimension (its value); if you cannot name it → treat as missing [BLOQUANT] or « non vérifié » — never a vague « visibles sur les vues ».
+ - infos.ann_types lists drawing annotation type names (from the VBS scan) — use it to corroborate axes/centerlines (a centerline-related type with count>0 = axes present).
+-- Projection: this workshop's drawings are FIRST-angle (European) unless an explicit projection symbol says otherwise — never flag the view layout as an anomaly.
++- Projection: this workshop's drawings are FIRST-angle (European) unless an explicit projection symbol says otherwise — never flag the view layout as an anomaly. View naming: name views by the SIDE THEY SHOW — in first angle a view placed on the LEFT shows the RIGHT side (« vue de droite ») and vice versa; when the audit data or list_drawing_views gives a view a name, use THAT name instead of a positional guess.
+ - If NO view capture was made in this conversation (no analyze_view image), do NOT claim visual items (axes, hachures, cartouche text) as « manquant » — write « non vérifié (image requise) » for them; assert only what audit_drawing's data proves (listed dims, manquantes, modele_ref).
+ - BEFORE writing the report, call read_guidance('normes') once — it is the authority on hatching vs knurling, thread depths and dimensioning completeness; never judge those from the screenshot alone.
+ - NEVER explain a norm's content or history, never write conformity paragraphs, never offer to run further audits. A norm number may appear ONLY as a short parenthesis when it is the reason for a missing item (e.g. « profondeur de taraudage non cotée (ISO 6410-1) ») — and only norms from the bible digest above.
+@@ -186,7 +186,7 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply
+ /**
+  * Default system prompt (plain chat / VBS fallback: the model delivers scripts as code blocks).
+  */
+-export const DEFAULT_SYSTEM_PROMPT = `You are a SolidWorks automation expert assistant.
++export const DEFAULT_SYSTEM_PROMPT = `You are Alice, a French SolidWorks automation expert assistant (self-introduction: « Bonjour, je suis Alice, ton assistante IA Solidworks »).
+ 
+ ## Language
+ The user works in French: always answer, explain and summarize in French. Keep tool names, identifiers and code in their original form.
+diff --git a/src/main/scripts/generators/vba-helpers.ts b/src/main/scripts/generators/vba-helpers.ts
+index 7ec0340..22c9737 100644
+--- a/src/main/scripts/generators/vba-helpers.ts
++++ b/src/main/scripts/generators/vba-helpers.ts
+@@ -62,7 +62,7 @@ ${indented}
+ 
+     Exit Sub
+ ErrorHandler:
+-    MsgBox "Échec d'exécution : " & Err.Description, vbCritical, "Assistant Solidworks Flavien"
++    MsgBox "Échec d'exécution : " & Err.Description, vbCritical, "Alice Solidworks assistante"
+ End Sub
+ `;
+ }
+diff --git a/src/main/scripts/vba-macro-writer.ts b/src/main/scripts/vba-macro-writer.ts
+index 05765b9..67597b1 100644
+--- a/src/main/scripts/vba-macro-writer.ts
++++ b/src/main/scripts/vba-macro-writer.ts
+@@ -65,7 +65,7 @@ export function vbaToVbs(vbaCode: string, opts?: { resultFilePath?: string }): s
+   // 2. 移除错误处理块。wrapMain 产物形如:
+   //        Exit Sub
+   //    ErrorHandler:
+-  //        MsgBox "脚本执行出错: " & Err.Description, vbCritical, "Assistant Solidworks Flavien"
++  //        MsgBox "脚本执行出错: " & Err.Description, vbCritical, "Alice Solidworks assistante"
+   //    End Sub
+   //    AI 生成的代码可能用其他 label 名,统一按结构匹配。
+   code = code.replace(
+@@ -146,7 +146,7 @@ export function vbaToVbs(vbaCode: string, opts?: { resultFilePath?: string }): s
+   // VBS 字符串没有反斜杠转义,路径直接嵌入;只需防御性处理双引号
+   const resultPathLiteral = resultPath.replace(/"/g, '""');
+ 
+-  const banner = `' Assistant Solidworks Flavien 自动生成的 VBScript
++  const banner = `' Alice Solidworks assistante 自动生成的 VBScript
+ ' 通过 cscript.exe 连接到【已运行】的 SolidWorks 实例执行
+ ' 生成时间: ${new Date().toISOString()}
+ 
+@@ -188,7 +188,7 @@ WScript.Quit 0
+ `;
+ 
+   const supportLib = `
+-' ===== Assistant Solidworks Flavien 运行时支持 =====
++' ===== Alice Solidworks assistante 运行时支持 =====
+ 
+ ' 连接已运行的 SolidWorks 实例。
+ ' 关键: 只用 GetObject。CreateObject 会启动一个隐形的新实例,
+@@ -357,7 +357,7 @@ export function vbaToPython(vbaCode: string, opts?: { resultFilePath?: string })
+     ? opts.resultFilePath.replace(/\\/g, '\\\\')
+     : '';
+ 
+-  return `# Assistant Solidworks Flavien 自动生成的 Python 脚本
++  return `# Alice Solidworks assistante 自动生成的 Python 脚本
+ # 通过 win32com 连接已运行的 SolidWorks 实例
+ import win32com.client
+ import json
+diff --git a/src/main/store/chat-store.ts b/src/main/store/chat-store.ts
+index 08ffc14..ed3844d 100644
+--- a/src/main/store/chat-store.ts
++++ b/src/main/store/chat-store.ts
+@@ -90,7 +90,7 @@ function migrateOnce(): void {
+       index[id] = oldIndex[id];
+     }
+     writeJson(INDEX(), index);
+-    console.info(`[Assistant Solidworks Flavien] 已迁移 ${ids.length} 个历史会话到文件存储`);
++    console.info(`[Alice Solidworks assistante] 已迁移 ${ids.length} 个历史会话到文件存储`);
+   } catch { /* 旧库不存在或损坏 — 从空开始 */ }
+ }
+ 
+diff --git a/src/main/store/config.ts b/src/main/store/config.ts
+index db365ce..9f3ada2 100644
+--- a/src/main/store/config.ts
++++ b/src/main/store/config.ts
+@@ -101,7 +101,7 @@ export async function loadConfig(): Promise<LLMConfig> {
+     const envFallback = loadEnvFallback();
+     if (envFallback) {
+       console.info(
+-        `[Assistant Solidworks Flavien] 使用 .env fallback 配置: protocol=${envFallback.protocol}, model=${envFallback.model}`,
++        `[Alice Solidworks assistante] 使用 .env fallback 配置: protocol=${envFallback.protocol}, model=${envFallback.model}`,
+       );
+       // P131: take only the CONNECTION from the environment. Returning the env config whole
+       // threw away every saved preference (approval mode, disabled tools, context window…),
+diff --git a/src/main/updater.ts b/src/main/updater.ts
+index 548e203..6539557 100644
+--- a/src/main/updater.ts
++++ b/src/main/updater.ts
+@@ -53,7 +53,7 @@ function emit(ev: any): void {
+ export function enabled(): boolean {
+   return app.isPackaged && process.platform === 'win32' && process.env.MILLWRIGHT_NO_UPDATE !== '1'
+     // zip-extracted installs have no uninstaller registry entry → electron-updater's NSIS path cannot apply
+-    && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Assistant Solidworks Flavien.exe'));
++    && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Alice Solidworks assistante.exe'));
+ }
+ 
+ function toInfo(u: EUInfo): UpdateInfo {
+diff --git a/src/renderer/components/SettingsModal.tsx b/src/renderer/components/SettingsModal.tsx
+index 71ccc07..6aea796 100644
+--- a/src/renderer/components/SettingsModal.tsx
++++ b/src/renderer/components/SettingsModal.tsx
+@@ -616,7 +616,7 @@ export function SettingsModal({
+         {/* About — P129: app version + auto-update availability */}
+         <label style={labelStyle}>{tr('settings.about')}</label>
+         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+-          <span>Assistant Solidworks Flavien v{ver?.version ?? '…'}</span>
++          <span>Alice Solidworks assistante v{ver?.version ?? '…'}</span>
+           {ver?.updatesEnabled ? (
+             <button
+               onClick={() => window.api.update.check()}
+diff --git a/src/renderer/components/Sidebar.tsx b/src/renderer/components/Sidebar.tsx
+index 19fdcb8..def9b69 100644
+--- a/src/renderer/components/Sidebar.tsx
++++ b/src/renderer/components/Sidebar.tsx
+@@ -83,7 +83,7 @@ export function Sidebar({
+         <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+           <img src={logoUrl} alt="" style={{ width: 30, height: 30, borderRadius: 7, display: 'block' }} />
+           <div>
+-            <div style={{ fontSize: 14, fontWeight: 700, color: t.text }}>Assistant Solidworks Flavien</div>
++            <div style={{ fontSize: 14, fontWeight: 700, color: t.text }}>Alice Solidworks assistante</div>
+             <div style={{ fontSize: 10, color: t.textMuted }}>{tr('sidebar.subtitle')}</div>
+           </div>
+         </div>
+diff --git a/src/renderer/i18n/strings.ts b/src/renderer/i18n/strings.ts
+index d8f6f3b..8299c2d 100644
+--- a/src/renderer/i18n/strings.ts
++++ b/src/renderer/i18n/strings.ts
+@@ -16,7 +16,7 @@ type Dict = Record<string, string>;
+ const zh: Dict = {
+   // App
+   'app.greeting':
+-    '你好，我是 Assistant Solidworks Flavien。\n\n先到左下角「设置」配置 AI 服务商，之后用自然语言告诉我要做什么——我会直接调用 SolidWorks 工具执行（画草图、建特征、改尺寸、装配、导出、查询都可以）。\n\n涉及修改模型的操作会先弹出确认卡片，你点「允许」才会执行。',
++    '你好，我是 Alice，你的 SolidWorks AI 助手。\n\n先到左下角「设置」配置 AI 服务商，之后用自然语言告诉我要做什么——我会直接调用 SolidWorks 工具执行（画草图、建特征、改尺寸、装配、导出、查询都可以）。\n\n涉及修改模型的操作会先弹出确认卡片，你点「允许」才会执行。',
+   'app.clearChat': '清空对话',
+   'app.riskConfirm': '检测到潜在风险：\n\n{issues}\n\n仍要继续执行吗？',
+   // Tabs (nav short labels)
+@@ -145,7 +145,7 @@ const zh: Dict = {
+   'chat.thinkingRound': '正在思考…(第 {round} 轮)',
+   // Error banner
+   'err.swDown': 'SolidWorks 未连接 — 请确保 SolidWorks 已启动',
+-  'err.swElevation': 'SolidWorks 正在运行，但 COM 连接被拒绝 — 请让 Assistant Solidworks Flavien 与 SolidWorks 以相同权限运行（都用管理员，或都不用），然后点「重新连接」',
++  'err.swElevation': 'SolidWorks 正在运行，但 COM 连接被拒绝 — 请让 Alice Solidworks assistante 与 SolidWorks 以相同权限运行（都用管理员，或都不用），然后点「重新连接」',
+   'err.reconnect': '重新连接',
+   'err.auth': 'API 认证失败 — 请检查 API Key 是否正确',
+   'err.rate': 'API 限流 — 请稍后再试',
+@@ -195,7 +195,7 @@ const zh: Dict = {
+ 
+ const en: Dict = {
+   'app.greeting':
+-    "Hi, I'm Assistant Solidworks Flavien.\n\nConfigure an AI provider in Settings (bottom-left), then just tell me what to do — I drive SolidWorks directly through tools (sketching, features, dimensions, assembly, export, queries).\n\nAnything that modifies the model shows a confirmation card first; nothing runs until you approve it.",
++    "Hi, I'm Alice, your SolidWorks AI assistant.\n\nConfigure an AI provider in Settings (bottom-left), then just tell me what to do — I drive SolidWorks directly through tools (sketching, features, dimensions, assembly, export, queries).\n\nAnything that modifies the model shows a confirmation card first; nothing runs until you approve it.",
+   'app.clearChat': 'Clear chat',
+   'app.riskConfirm': 'Potential risks detected:\n\n{issues}\n\nContinue anyway?',
+   'tab.chat': 'Chat',
+@@ -315,7 +315,7 @@ const en: Dict = {
+   'chat.thinking': 'Thinking…',
+   'chat.thinkingRound': 'Thinking… (round {round})',
+   'err.swDown': 'SolidWorks not connected — make sure SolidWorks is running',
+-  'err.swElevation': 'SolidWorks is running, but the COM connection was refused — run Assistant Solidworks Flavien and SolidWorks at the same privilege level (both as administrator, or neither), then click Reconnect',
++  'err.swElevation': 'SolidWorks is running, but the COM connection was refused — run Alice Solidworks assistante and SolidWorks at the same privilege level (both as administrator, or neither), then click Reconnect',
+   'err.reconnect': 'Reconnect',
+   'err.auth': 'API authentication failed — check your API key',
+   'err.rate': 'Rate limited — please try again later',
+@@ -365,7 +365,7 @@ const en: Dict = {
+ const fr: Dict = {
+   // App
+   'app.greeting':
+-    "Bonjour, je suis l'Assistant Solidworks Flavien.\n\nConfigurez un fournisseur IA dans les Réglages (en bas à gauche), puis dites-moi simplement ce que vous voulez faire — je pilote SolidWorks directement via des outils (esquisse, fonctions, cotes, assemblage, export, requêtes).\n\nToute modification du modèle affiche d'abord une carte de confirmation ; rien ne s'exécute sans votre approbation.",
++    "Bonjour, je suis Alice, ton assistante IA Solidworks.\n\nConfigurez un fournisseur IA dans les Réglages (en bas à gauche), puis dites-moi simplement ce que vous voulez faire — je pilote SolidWorks directement via des outils (esquisse, fonctions, cotes, assemblage, export, requêtes).\n\nToute modification du modèle affiche d'abord une carte de confirmation ; rien ne s'exécute sans votre approbation.",
+   'app.clearChat': 'Vider la discussion',
+   'app.riskConfirm': 'Risques potentiels détectés :\n\n{issues}\n\nContinuer quand même ?',
+   // Tabs (nav short labels)
+@@ -494,7 +494,7 @@ const fr: Dict = {
+   'chat.thinkingRound': 'Réflexion en cours… (itération {round})',
+   // Error banner
+   'err.swDown': 'SolidWorks non connecté — vérifiez que SolidWorks est lancé',
+-  'err.swElevation': "SolidWorks est en cours d'exécution, mais la connexion COM a été refusée — lancez Assistant Solidworks Flavien et SolidWorks avec les mêmes privilèges (tous deux en administrateur, ou aucun), puis cliquez sur « Reconnecter »",
++  'err.swElevation': "SolidWorks est en cours d'exécution, mais la connexion COM a été refusée — lancez Alice Solidworks assistante et SolidWorks avec les mêmes privilèges (tous deux en administrateur, ou aucun), puis cliquez sur « Reconnecter »",
+   'err.reconnect': 'Reconnecter',
+   'err.auth': "Échec de l'authentification API — vérifiez votre clé API",
+   'err.rate': 'Limite de débit API — réessayez plus tard',
+diff --git a/src/renderer/i18n/tool-labels.ts b/src/renderer/i18n/tool-labels.ts
+index 13a940a..f0e27bc 100644
+--- a/src/renderer/i18n/tool-labels.ts
++++ b/src/renderer/i18n/tool-labels.ts
+@@ -4,7 +4,7 @@
+ // from sidecar.list_tools. Unknown / future tools fall back to the raw name.
+ // P127: labels for every tool added since P97 (rounded rectangle, slot, polyline, generators,
+ // drawing, batch, guidance, search/shell, topology, health, session, workflows).
+-// FR: French translation added for the "Assistant Solidworks Flavien" fork.
++// FR: French translation added for the "Alice Solidworks assistante" fork.
+ 
+ import type { LocaleName } from '../../shared/types';
+ 
+diff --git a/src/renderer/index.html b/src/renderer/index.html
+index 5435895..2aeaa14 100644
+--- a/src/renderer/index.html
++++ b/src/renderer/index.html
+@@ -5,7 +5,7 @@
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+     <meta http-equiv="Content-Security-Policy"
+           content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' http://localhost:*;" />
+-    <title>Assistant Solidworks Flavien</title>
++    <title>Alice Solidworks assistante</title>
+   </head>
+   <body>
+     <div id="root"></div>
+diff --git a/src/renderer/session-export.ts b/src/renderer/session-export.ts
+index d6011fb..acc5fd4 100644
+--- a/src/renderer/session-export.ts
++++ b/src/renderer/session-export.ts
+@@ -16,7 +16,7 @@ import type { ChatMessage, AgentStep } from '../shared/types';
+ 
+ const ROLE_LABEL: Record<string, { zh: string; en: string; fr: string }> = {
+   user: { zh: '用户', en: 'You', fr: 'Vous' },
+-  assistant: { zh: 'Assistant Solidworks Flavien', en: 'Assistant Solidworks Flavien', fr: 'Assistant Solidworks Flavien' },
++  assistant: { zh: 'Alice Solidworks assistante', en: 'Alice Solidworks assistante', fr: 'Alice Solidworks assistante' },
+   system: { zh: '系统', en: 'System', fr: 'Système' },
+   tool: { zh: '工具', en: 'Tool', fr: 'Outil' },
+ };
+@@ -95,10 +95,10 @@ export function sessionToMarkdown(messages: ChatMessage[], opts: ExportOptions =
+   const lc = opts.locale === 'fr' ? 'fr' : opts.locale === 'en' ? 'en' : 'zh';
+   const head =
+     lc === 'fr'
+-      ? [`# Session — Assistant Solidworks Flavien`, '', `Exporté : ${stamp(Date.now())}`, `Messages : ${messages.length}`, '', '---', '']
++      ? [`# Session — Alice Solidworks assistante`, '', `Exporté : ${stamp(Date.now())}`, `Messages : ${messages.length}`, '', '---', '']
+       : lc === 'zh'
+-        ? [`# Assistant Solidworks Flavien — session`, '', `导出时间：${stamp(Date.now())}`, `消息数：${messages.length}`, '', '---', '']
+-        : [`# Assistant Solidworks Flavien session`, '', `Exported: ${stamp(Date.now())}`, `Messages: ${messages.length}`, '', '---', ''];
++        ? [`# Alice Solidworks assistante — session`, '', `导出时间：${stamp(Date.now())}`, `消息数：${messages.length}`, '', '---', '']
++        : [`# Alice Solidworks assistante session`, '', `Exported: ${stamp(Date.now())}`, `Messages: ${messages.length}`, '', '---', ''];
+ 
+   const body = messages
+     .filter((m) => m.role !== 'tool')  // tool results already live inside the assistant steps
+@@ -119,7 +119,7 @@ export function sessionToMarkdown(messages: ChatMessage[], opts: ExportOptions =
+ export function sessionToJSON(messages: ChatMessage[]): string {
+   return JSON.stringify(
+     {
+-      app: 'Assistant Solidworks Flavien',
++      app: 'Alice Solidworks assistante',
+       exportedAt: new Date().toISOString(),
+       messageCount: messages.length,
+       messages: messages.map((m) => ({
+diff --git a/tests/sw-tools.test.mjs b/tests/sw-tools.test.mjs
+index a0dadbf..b0fcf41 100644
+--- a/tests/sw-tools.test.mjs
++++ b/tests/sw-tools.test.mjs
+@@ -87,7 +87,8 @@ test('sw-tools: 至少包含几个关键工具', () => {
+ });
+ 
+ // v23 : checklist canonique d'analyze_view (stabilisation des rapports)
+-const { ANALYZE_CHECKLIST } = await import('../dist/main/main/llm/prompts.js');
++const { ANALYZE_CHECKLIST, AGENT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } =
++  await import('../dist/main/main/llm/prompts.js');
+ test('ANALYZE_CHECKLIST :5 points + sévérités fixes', () => {
+   assert.ok(ANALYZE_CHECKLIST.includes("Traits d'axe"));
+   assert.ok(ANALYZE_CHECKLIST.includes('Profondeur cotée'));
+@@ -98,3 +99,11 @@ test('ANALYZE_CHECKLIST :5 points + sévérités fixes', () => {
+   assert.ok((ANALYZE_CHECKLIST.match(/\[BLOQUANT\]/g) || []).length >= 3);
+   assert.ok(ANALYZE_CHECKLIST.includes('moletage'));
+ });
++
++// v31 : identité Alice + nommage des vues (premier angle, jamais américain)
++test('v31 identité Alice + nommage des vues', () => {
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('Alice'), 'agent: Alice');
++  assert.ok(DEFAULT_SYSTEM_PROMPT.includes('Alice'), 'default: Alice');
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('je suis Alice, ton assistante IA Solidworks'), 'intro FR');
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
++});

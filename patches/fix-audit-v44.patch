@@ -1,0 +1,89 @@
+diff --git a/src/main/agent/agent-loop-sidecar.ts b/src/main/agent/agent-loop-sidecar.ts
+index c3d6e5a..8d50673 100644
+--- a/src/main/agent/agent-loop-sidecar.ts
++++ b/src/main/agent/agent-loop-sidecar.ts
+@@ -192,6 +192,38 @@ function fmtResult(name: string, r: { ok: boolean; data?: any; error?: string; c
+   return `❌ ${name} failed: ${code}${clip(r.error ?? 'unknown error')}${hint}`;
+ }
+ 
++/** v44: guard against contradictory verdict ("Prêt à fabriquer ? OUI" with a [BLOQUANT] line). */
++export function enforceVerdictConsistency(text: string): string {
++  if (!text) return text;
++  if (/\[BLOQUANT\]/i.test(text) && /Pr[êe]t\s+[àa]\s+fabriquer\s*\?\s*OUI/i.test(text)) {
++    return text.replace(
++      /Pr[êe]t\s+[àa]\s+fabriquer\s*\?\s*OUI/i,
++      'Prêt à fabriquer ? NON (corrigé automatiquement : [BLOQUANT] détecté)',
++    );
++  }
++  return text;
++}
++
++const DEDUP_READ_ONLY_TOOLS = new Set([
++  'analyze_view',
++  'audit_drawing',
++  'read_guidance',
++  'list_drawing_views',
++]);
++
++function canonicalToolArgs(args: unknown): string {
++  try {
++    const obj = (typeof args === 'string' ? JSON.parse(args || '{}') : (args ?? {})) as Record<string, unknown>;
++    const sorted = Object.keys(obj).sort().reduce<Record<string, unknown>>((acc, k) => {
++      acc[k] = obj[k];
++      return acc;
++    }, {});
++    return JSON.stringify(sorted);
++  } catch {
++    return String(args ?? '').trim();
++  }
++}
++
+ /** P5: canonical tool-result message */
+ function toolMsg(call: ToolCall, resultText: string): ChatMessage {
+   return { role: 'tool', toolCallId: call.id || call.name, content: resultText };
+@@ -211,6 +243,8 @@ export async function runSidecarAgent(
+   let lastHadReasoning = false;
+   let finalText = '';
+   let backupDone = false;
++  // v44: anti-loop guard for read-only audit/vision tools
++  const seenReadOnlyCalls = new Set<string>();
+   // P125: surface SolidWorks version advisory once per session
+   let advisoryShown = false;
+   // P133: "a second, hidden SolidWorks was started" notice — once per session
+@@ -432,6 +466,7 @@ export async function runSidecarAgent(
+         });
+         continue;
+       }
++      finalText = enforceVerdictConsistency(finalText);
+       opts.onEvent?.({ type: 'done', text: finalText });
+       return finalText;
+     }
+@@ -492,6 +527,19 @@ export async function runSidecarAgent(
+         }
+ 
+ 
++        // v44: block identical repeated read-only calls (prevents analyze_view ×10 loops)
++        if (DEDUP_READ_ONLY_TOOLS.has(call.name)) {
++          const dedupKey = `${call.name}:${canonicalToolArgs(call.parameters)}`;
++          if (seenReadOnlyCalls.has(dedupKey)) {
++            const resultText = `⚠️ ${call.name} déjà appelé avec les mêmes arguments — passez à l'étape suivante (infos.etape_suivante) ou rédigez la synthèse.`;
++            call.result = resultText;
++            opts.onEvent?.({ type: 'tool_result', toolCall: call });
++            history.push(toolMsg(call, resultText));
++            continue;
++          }
++          seenReadOnlyCalls.add(dedupKey);
++        }
++
+         // Vision tool on its own path
+         if (call.name === 'analyze_view') {
+           const { resultText, imageMessage, capture } = await handleAnalyzeView(call, sidecar, opts, lastCapture);
+@@ -615,7 +663,7 @@ export async function runSidecarAgent(
+     opts.onEvent?.({ type: 'error', error: msg });
+     return msg;
+   }
+-  return finalText;
++  return enforceVerdictConsistency(finalText);
+ }
+ 
+ interface AnalyzeViewResult {

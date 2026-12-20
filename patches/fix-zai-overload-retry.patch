@@ -1,0 +1,194 @@
+From c081913b257335f3452544ef34d3a16d5e484db7 Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 09:24:01 +0000
+Subject: [PATCH] =?UTF-8?q?fix:=20retry=20de=20congestion=20LLM=20?=
+ =?UTF-8?q?=E2=80=945=20tentatives=20+=20backoff=20exponentiel=20(v10)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La gratuité z.ai renvoie « The service may be temporarily overloaded » aux
+heures de charge : l'ancien retry (3 tentatives,0,8/1,6 s) s'épuisait avant
+que le service se libère — le2e tour d'agent (après les appels d'outils)
+mourait et l'outil demandé n'était jamais appelé.
+
+- extraction agent/retry.ts : withRetry() pur, testable SANS Electron
+- retries2→4 (5 tentatives), backoff min(8000,1000×2^n) =1/2/4/8 s
+- détection transitoire élargie : overload, rate limit, too many requests,
+  429,50x, service unavailable, internal server error, bad gateway
+- notes UI inchangées (« nouvelle tentative X/5 »)
+- +3 tests withRetry (overload→succès, épuisé→5 appels, non-transitoire→1)
+
+TC0, npm169 pass/6 fail (= baseline Electron), pytest92/92.
+---
+ src/main/agent/agent-loop-sidecar.ts | 19 ++--------
+ src/main/agent/retry.ts              | 54 +++++++++++++++++++++++++++
+ tests/agent-loop.test.mjs            | 56 ++++++++++++++++++++++++++++
+ 3 files changed, 114 insertions(+), 15 deletions(-)
+ create mode 100644 src/main/agent/retry.ts
+
+diff --git a/src/main/agent/agent-loop-sidecar.ts b/src/main/agent/agent-loop-sidecar.ts
+index 04177dd..3f58e25 100644
+--- a/src/main/agent/agent-loop-sidecar.ts
++++ b/src/main/agent/agent-loop-sidecar.ts
+@@ -27,6 +27,7 @@ import type { LLMAdapter } from '../llm/adapter';
+ import type { ChatMessage, ToolCall, VisionConfig } from '../../shared/types';
+ import type { SWSidecar } from '../com/sw-sidecar';
+ import { truncateMessages } from '../llm/context-window';
++import { withRetry } from './retry';
+ import { analyzeImage } from '../llm/vision';
+ import { stripThinking } from '../llm/thinking';
+ import type { LLMResponse } from '../../shared/types';
+@@ -749,22 +750,10 @@ async function runTurnWithRetry(
+   history: ChatMessage[],
+   tools: any[],
+   opts: SidecarAgentOptions,
+-  retries = 2,
++  retries = 4,
++  delay?: (attempt: number) => number,
+ ): Promise<LLMResponse & { streamed?: boolean }> {
+-  const TRANSIENT = new Set(['LLM_TIMEOUT', 'LLM_NETWORK_ERROR']);
+-  for (let attempt = 0; ; attempt++) {
+-    try {
+-      return await runTurn(adapter, history, tools, opts);
+-    } catch (e) {
+-      const code = (e as any)?.code;
+-      const msg = errText(e).toLowerCase();
+-      const transient = TRANSIENT.has(code)
+-        || /timeout|eai_again|enotfound|econnreset|econnrefused|etimedout|temporarily/.test(msg);
+-      if (!transient || attempt >= retries || opts.signal?.aborted) throw e;
+-      opts.onEvent?.({ type: 'text', text: `(Perturbation réseau — nouvelle tentative ${attempt + 1}/${retries}…)` });
+-      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+-    }
+-  }
++  return withRetry(() => runTurn(adapter, history, tools, opts), opts, retries, delay);
+ }
+ 
+ /**
+diff --git a/src/main/agent/retry.ts b/src/main/agent/retry.ts
+new file mode 100644
+index 0000000..f58181d
+--- /dev/null
++++ b/src/main/agent/retry.ts
+@@ -0,0 +1,54 @@
++// src/main/agent/retry.ts
++//
++// P107/v10 : retry des appels LLM sur les pannes TRANSITOIRES (timeout, réseau,
++// overload de passerelle, rate-limit,5xx). Extrait d'agent-loop-sidecar.ts pour
++// être testable SANS Electron (le graphe d'imports du sidecar charge electron).
++//
++// v10 :5 tentatives (au lieu de3) + backoff exponentiel1-2-4-8 s — la gratuite
++// z.ai renvoie « The service may be temporarily overloaded » aux heures de charge ;
++// trois tentatives à0,8/1,6 s s'épuisaient avant que le service se libère.
++
++/** Minimal event sink (mirrors SidecarAgentOptions.onEvent for retry notes). */
++export interface RetryOpts {
++  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AgentEvent (sidecar) assignable ici
++  onEvent?: (ev: any) => void;
++  signal?: { aborted?: boolean };
++}
++
++function errText(e: unknown): string {
++  if (e instanceof Error) return e.message;
++  if (e && typeof e === 'object') {
++    const o = e as any;
++    return o.message || o.error?.message || JSON.stringify(o);
++  }
++  return String(e);
++}
++
++const TRANSIENT_CODES = new Set(['LLM_TIMEOUT', 'LLM_NETWORK_ERROR']);
++const TRANSIENT_MSG =
++  /timeout|eai_again|enotfound|econnreset|econnrefused|etimedout|temporarily|overloaded|rate.?limit|too many requests|\b429\b|\b50[0-3]\b|service unavailable|internal server error|bad gateway/;
++
++/**
++ * Run `fn` with transient-failure retry. Throws the last error once `retries`
++ * is exhausted (or on a non-transient failure). `delay(attempt)` is
++ * injectable so tests run without real backoff sleeps.
++ */
++export async function withRetry<T>(
++  fn: () => Promise<T>,
++  opts: RetryOpts,
++  retries = 4,
++  delay: (attempt: number) => number = (a) => Math.min(8000, 1000 * 2 ** a),
++): Promise<T> {
++  for (let attempt = 0; ; attempt++) {
++    try {
++      return await fn();
++    } catch (e) {
++      const code = (e as any)?.code;
++      const msg = errText(e).toLowerCase();
++      const transient = TRANSIENT_CODES.has(code) || TRANSIENT_MSG.test(msg);
++      if (!transient || attempt >= retries || opts.signal?.aborted) throw e;
++      opts.onEvent?.({ type: 'text', text: `(Perturbation réseau — nouvelle tentative ${attempt + 1}/${retries}…)` });
++      await new Promise((r) => setTimeout(r, delay(attempt)));
++    }
++  }
++}
+diff --git a/tests/agent-loop.test.mjs b/tests/agent-loop.test.mjs
+index 01c7389..c60ff59 100644
+--- a/tests/agent-loop.test.mjs
++++ b/tests/agent-loop.test.mjs
+@@ -65,3 +65,59 @@ test('looksLikeQuestion: parameter requests without a question mark end the turn
+   ];
+   for (const a of asks) assert.equal(looksLikeQuestion(a), true, a);
+ });
++
++// ---- v10 : retries de congestion z.ai (overload / rate limit) ----
++// Importent agent/retry.js (module pur, sans electron) — le graphe
++// agent-loop-sidecar charge electron et échoue sans binaire dans le sandbox.
++
++test('withRetry: overload transitoire puis succès (5 tentatives max)', async () => {
++  const { withRetry } = await import('../dist/main/main/agent/retry.js');
++  let calls = 0;
++  const fn = async () => {
++    calls++;
++    if (calls < 3) {
++      const e = new Error('The service may be temporarily overloaded, please try again later');
++      e.code = 'LLM_HTTP';
++      throw e;
++    }
++    return 'ok';
++  };
++  const notes = [];
++  const opts = { onEvent: (ev) => { if (ev.type === 'text') notes.push(ev.text); } };
++  const r = await withRetry(fn, opts, 4, () => 0);
++  assert.equal(r, 'ok');
++  assert.equal(calls, 3);
++  assert.equal(notes.length, 2);
++  assert.match(notes[0], /tentative 1\/4/);
++  assert.match(notes[1], /tentative 2\/4/);
++});
++
++test('withRetry: épuisé → erreur propagée après5 tentatives', async () => {
++  const { withRetry } = await import('../dist/main/main/agent/retry.js');
++  let calls = 0;
++  const fn = async () => {
++    calls++;
++    const e = new Error('Error429: rate limit exceeded');
++    e.code = 'LLM_HTTP';
++    throw e;
++  };
++  const opts = { onEvent: () => {} };
++  await assert.rejects(() => withRetry(fn, opts, 4, () => 0), /rate limit/);
++  assert.equal(calls, 5);
++});
++
++test('withRetry: erreur non transitoire → échec immédiat (1 appel)', async () => {
++  const { withRetry } = await import('../dist/main/main/agent/retry.js');
++  let calls = 0;
++  const fn = async () => {
++    calls++;
++    const e = new Error('invalid api key provided');
++    e.code = 'LLM_AUTH';
++    throw e;
++  };
++  const notes = [];
++  const opts = { onEvent: (ev) => { if (ev.type === 'text') notes.push(ev.text); } };
++  await assert.rejects(() => withRetry(fn, opts, 4, () => 0));
++  assert.equal(calls, 1);
++  assert.equal(notes.length, 0);
++});
+-- 
+2.39.5
+

@@ -1,0 +1,628 @@
+From f602051198f8b232d1d823f7ed31c50145b2f01d Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 23:47:33 +0000
+Subject: [PATCH] =?UTF-8?q?feat:=20audit=5Fdrawing=20=E2=80=94=20phase1=20?=
+ =?UTF-8?q?rapport=20(surcotation=20+=20cotes=20manquantes)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Nouvel outil sidecar audit_drawing (.slddrw) — première phase de l'audit de
+cotation demandé (le marquage noir/rouge = phase2, après validation du rapport).
+
+Surcotation (faisable en pur) :
+- même cote affichée dans plusieurs vues (doublon)
+- cotes de référence/non pilotes (IDimension.IsReference) — redondantes par nature
+- chaînes fermées possibles : somme de2-3 cotes = une autre cote (±0,01 mm)
+  dans la même vue, candidate à confirmer par l'humain
+
+Cotes manquantes (pièces seulement) : features du modèle portant des cotes
+(IFeature.GetFirstDisplayDimension) qu'aucune vue du plan n'affiche →
+indispensables à la réalisation. Esquisses/références/dossiers exclus,
+assemblages non analysés v1 (note explicite).
+
+Extraction COM agnostique binding via sw_get + typeinfo.flag_methods
+(IAnnotation/IView/IDisplayDimension/IFeature complétés). Ouverture
+anti-fermeture abusive réutilisée (on ne ferme que ce qu'on a ouvert).
+Rapport FR + réserve « proposition à valider, pas une certification ».
+
+tool-labels FR (« Auditer le plan »), server import, verify _SKIP.
+Tests :13 nouveaux (chaînes, doublons, références, features, assembly) →
+pytest92/92, typecheck0, node166/167 (6 Electron).
+---
+ sidecar/sw_agent/server.py          |   1 +
+ sidecar/sw_agent/tools/audit.py     | 395 ++++++++++++++++++++++++++++
+ sidecar/sw_agent/typeinfo.py        |   5 +-
+ sidecar/sw_agent/verify.py          |   1 +
+ sidecar/tests/test_audit_drawing.py | 117 ++++++++
+ src/renderer/i18n/tool-labels.ts    |   1 +
+ 6 files changed, 518 insertions(+), 2 deletions(-)
+ create mode 100644 sidecar/sw_agent/tools/audit.py
+ create mode 100644 sidecar/tests/test_audit_drawing.py
+
+diff --git a/sidecar/sw_agent/server.py b/sidecar/sw_agent/server.py
+index 1dd8428..108d7e6 100644
+--- a/sidecar/sw_agent/server.py
++++ b/sidecar/sw_agent/server.py
+@@ -35,6 +35,7 @@ from sw_agent.bridge import Context, SWError, hresult, is_dead_connection
+ from sw_agent.com_executor import ComExecutor
+ from sw_agent.tools import (  # noqa: F401  (import order = category display order)
+     assembly,
++    audit,
+     batch,
+     diagnose,
+     document,
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+new file mode 100644
+index 0000000..b393058
+--- /dev/null
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -0,0 +1,395 @@
++"""sw_agent.tools.audit — audit d'un plan (.slddrw) : surcotation + cotes manquantes.
++
++Phase 1 (rapport) de l'audit de cotation demandé par l'utilisateur :
++  - SURCOTATION : cotes affichées plusieurs fois, cotes de référence (non
++    pilotes) et chaînes fermées possibles (somme de cotes = une autre cote).
++  - COTES MANQUANTES : dimensions qui existent dans le modèle mais que le
++    plan n'affiche pas (pour une pièce — les assemblages ne sont pas
++    analysés en v1).
++Le marquage visuel (noir/rouge) est une phase 2 séparée.
++
++Toute la lecture COM passe par sw_get() : agnostique late/early binding.
++Les règles de détection sont des fonctions PURES (testables sans SolidWorks).
++"""
++from __future__ import annotations
++
++import itertools
++import os
++from collections import Counter
++
++from sw_agent import typeinfo
++from sw_agent.bridge import Context, SWError, sw_get
++from sw_agent.registry import tool
++
++# Types de features jamais signalés comme « manquantes » (références,
++# esquisses, dossiers — soit non cotaables, soit non affichables sur un plan).
++_SKIP_FEATURE_TYPES = frozenset({
++    "ProfileFeature", "3DSketch", "RefPlane", "RefAxis", "RefPoint",
++    "Origin", "Folder", "Notes", "CoordSys", "RefGeometry",
++})
++
++_RESERVE = (
++    "Rapport d'aide à la décision : ces pistes sont à valider par un humain, "
++    "ce n'est pas une certification automatique."
++)
++
++_EPS_M = 1e-5          #0,01 mm : tolérance de recouvrement des chaînes
++_PARTS_MAX = 3         # sous-ensembles de2 à3 cotes somme
++
++
++def _mm(v: float) -> float:
++    return round(v * 1000.0, 3)
++
++
++# --------------------------------------------------------------------------- #
++# FONCTIONS PURES (détection)                                                  #
++# --------------------------------------------------------------------------- #
++
++def analyze(dims: list[dict], features: list[dict], model_is_part: bool = True) -> dict:
++    """→ {surcotation: [...], manquantes: [...], infos: {...}} — pur, testable.
++
++    dims:    [{name, view, value_m, pos, reference}]
++    features: [{name, type, suppressed, dims: [FullName...]}]  (côté modèle)
++    """
++    findings_sur: list[dict] = []
++    findings_man: list[dict] = []
++
++    #1) cotes affichées plusieurs fois (même FullName, vues confondues)
++    by_name: dict[str, list[str]] = {}
++    for d in dims:
++        by_name.setdefault(d["name"], []).append(d["view"])
++    for name, views in sorted(by_name.items()):
++        if len(views) > 1:
++            findings_sur.append({
++                "type": "doublon",
++                "cote": name,
++                "vues": views,
++                "explication": f"cote affichée {len(views)} fois (redondance potentielle)",
++            })
++
++    #2) cotes de référence (non pilotes) : mesurent une géométrie déjà définie
++    for d in dims:
++        if d.get("reference"):
++            findings_sur.append({
++                "type": "reference",
++                "cote": d["name"],
++                "vue": d["view"],
++                "valeur_mm": _mm(d["value_m"]),
++                "explication": "cote de référence (non pilote) : redondante par nature",
++            })
++
++    #3) chaînes fermées possibles : dans une même vue, la somme de2 ou3 cotes
++    #    vaut une autre cote (±0,01 mm) → surcotation candidate, à confirmer.
++    per_view: dict[str, list[dict]] = {}
++    for d in dims:
++        if d["value_m"] > 1e-9:
++            per_view.setdefault(d["view"], []).append(d)
++    seen_pairs: set[tuple] = set()
++    for view, items in sorted(per_view.items()):
++        for total in items:
++            others = [x for x in items if x is not total]
++            for n_parts in (2, _PARTS_MAX):
++                if len(others) < n_parts:
++                    continue
++                hit = None
++                for combo in itertools.combinations(others, n_parts):
++                    s = sum(c["value_m"] for c in combo)
++                    if abs(s - total["value_m"]) <= _EPS_M:
++                        hit = combo
++                        break
++                if hit is None:
++                    continue
++                key = (view, total["name"], tuple(sorted(c["name"] for c in hit)))
++                if key in seen_pairs:
++                    continue
++                seen_pairs.add(key)
++                findings_sur.append({
++                    "type": "chaine_possible",
++                    "vue": view,
++                    "total": {"cote": total["name"], "valeur_mm": _mm(total["value_m"])},
++                    "parties": [
++                        {"cote": c["name"], "valeur_mm": _mm(c["value_m"])} for c in hit
++                    ],
++                    "explication": (
++                        "somme de cotes = une autre cote de la même vue "
++                        "(chaîne fermée possible — surcotation à confirmer)"
++                    ),
++                })
++                break  # un résultat par total suffit
++
++    #4) cotes du modèle absentes du plan (pièces uniquement)
++    if model_is_part:
++        displayed = set(by_name)
++        for f in features:
++            if f.get("suppressed") or f["type"] in _SKIP_FEATURE_TYPES:
++                continue
++            f_dims = [n for n in f["dims"] if n]
++            if not f_dims:
++                continue  # feature sans cote modèle : rien à réclamer
++            if any(n in displayed for n in f_dims):
++                continue
++            findings_man.append({
++                "feature": f["name"],
++                "type_feature": f["type"],
++                "cotes_modele": f_dims,
++                "explication": (
++                    "le modèle porte ces cotes mais le plan ne les affiche pas "
++                    "(indispensable à la réalisation)"
++                ),
++            })
++
++    infos = {
++        "cotes_analysees": len(dims),
++        "cotes_reference": sum(1 for d in dims if d.get("reference")),
++        "features_analysees": len(features) if model_is_part else 0,
++    }
++    if not model_is_part:
++        infos["note"] = "assemblage : cotes manquantes non analysées en v1"
++    return {"surcotation": findings_sur, "manquantes": findings_man,
++            "infos": infos, "reserve": _RESERVE}
++
++
++# --------------------------------------------------------------------------- #
++# EXTRACTION COM                                                               #
++# --------------------------------------------------------------------------- #
++
++def _collect_dims(draw) -> tuple[list[dict], int, int]:
++    """→ (dims, nb_vues, nb_erreurs). Vue feuille incluse pour les cotes feuille."""
++    dims: list[dict] = []
++    views = sw_get(draw, "GetViews") or ()
++    n_views = 0
++    errors = 0
++    for sheet in views:
++        if sheet is None:
++            continue
++        for view in sheet:
++            if view is None:
++                continue
++            n_views += 1
++            try:
++                vname = str(sw_get(view, "GetName2") or "")
++                arr = sw_get(view, "GetDisplayDimensions") or ()
++                for dd in arr:
++                    if dd is None:
++                        continue
++                    try:
++                        typeinfo.flag_methods(dd, "IDisplayDimension")
++                        dim = sw_get(dd, "GetDimension2", 0) or sw_get(dd, "GetDimension")
++                        if dim is None:
++                            continue
++                        typeinfo.flag_methods(dim, "IDimension")
++                        name = str(sw_get(dim, "FullName") or "")
++                        if not name:
++                            continue
++                        try:
++                            value = float(sw_get(dim, "GetSystemValue2", "") or 0.0)
++                        except Exception:  # noqa: BLE001
++                            value = 0.0
++                        try:
++                            reference = bool(sw_get(dim, "IsReference"))
++                        except Exception:  # noqa: BLE001
++                            reference = False
++                        pos = None
++                        try:
++                            ann = sw_get(dd, "GetAnnotation")
++                            if ann is not None:
++                                typeinfo.flag_methods(ann, "IAnnotation")
++                                p = sw_get(ann, "GetPosition")
++                                if p is not None and len(p) >= 2:
++                                    pos = [_mm(float(p[0])), _mm(float(p[1]))]
++                        except Exception:  # noqa: BLE001
++                            pos = None
++                        dims.append({
++                            "name": name, "view": vname, "value_m": value,
++                            "pos": pos, "reference": reference,
++                        })
++                    except Exception:  # noqa: BLE001
++                        errors += 1
++            except Exception:  # noqa: BLE001
++                errors += 1
++    return dims, n_views, errors
++
++
++def _collect_features(model) -> tuple[list[dict], int]:
++    """Features du modèle + leurs cotes (FullName) — pur COM, erreurs comptées."""
++    out: list[dict] = []
++    errors = 0
++    try:
++        f = sw_get(model, "FirstFeature")
++    except Exception:  # noqa: BLE001
++        return out, 1
++    while f is not None:
++        try:
++            typeinfo.flag_methods(f, "IFeature")
++            ftype = str(sw_get(f, "GetTypeName2") or "")
++            fname = str(sw_get(f, "Name") or "")
++            try:
++                suppressed = bool(sw_get(f, "IsSuppressed"))
++            except Exception:  # noqa: BLE001
++                suppressed = False
++            names: list[str] = []
++            if ftype not in _SKIP_FEATURE_TYPES and not suppressed:
++                dd = sw_get(f, "GetFirstDisplayDimension")
++                guard = 0
++                while dd is not None and guard < 64:
++                    guard += 1
++                    try:
++                        typeinfo.flag_methods(dd, "IDisplayDimension")
++                        dim = sw_get(dd, "GetDimension2", 0) or sw_get(dd, "GetDimension")
++                        if dim is not None:
++                            n = str(sw_get(dim, "FullName") or "")
++                            if n:
++                                names.append(n)
++                    except Exception:  # noqa: BLE001
++                        errors += 1
++                    dd = sw_get(dd, "GetNextDisplayDimension", dd)
++            out.append({"name": fname, "type": ftype, "suppressed": suppressed, "dims": names})
++        except Exception:  # noqa: BLE001
++            errors += 1
++        try:
++            f = sw_get(f, "GetNextFeature")
++        except Exception:  # noqa: BLE001
++            break
++    return out, errors
++
++
++def _drawing_model(view):
++    """→ (model, None) si la vue référence un document déjà chargé."""
++    try:
++        m = sw_get(view, "ReferencedDocument")
++        if m is not None:
++            return m, None
++    except Exception:  # noqa: BLE001
++        pass
++    try:
++        path = str(sw_get(view, "GetReferencedModelName") or "")
++    except Exception:  # noqa: BLE001
++        return None, None
++    if not path:
++        return None, None
++    return None, path
++
++
++@tool(
++    "audit_drawing",
++    "Audit a drawing (.slddrw): detect over-dimensioning (dimensions displayed twice, "
++    "reference/non-driving dimensions, closed dimension chains) and model dimensions "
++    "missing from the plan. Returns a report to validate by a human — not a "
++    "certification. Parts only for missing dimensions.",
++    params={
++        "path": {
++            "type": "string",
++            "desc": "Path to the .slddrw. Omit to audit the active document (must be a drawing)",
++            "default": "",
++        },
++    },
++    category="drawing",
++)
++def audit_drawing(ctx: Context, path: str = ""):
++    path = (path or "").strip().strip('"')
++    opened_by_us = False
++    model = None
++    ref_model = None
++    ref_path = None
++    opened_ref = False
++
++    if path:
++        if not os.path.isfile(path):
++            raise SWError(f"dossier ou fichier introuvable : {path}")
++        if not path.lower().endswith(".slddrw"):
++            raise SWError("audit_drawing attend un fichier .slddrw")
++        try:
++            model = ctx.sw.GetOpenDocumentByName(path)
++        except Exception:  # noqa: BLE001
++            model = None
++        if model is None:
++            from sw_agent.verify import _byref_int
++            r = None
++            attempts: list = []
++            for make in (lambda: ctx.sw.OpenDoc6(path, 3, 1, "", _byref_int(), _byref_int()),
++                         lambda: ctx.sw.OpenDoc6(path, 3, 1, "", 0, 0)):
++                try:
++                    r = make()
++                except Exception as e:  # noqa: BLE001
++                    attempts.append(str(e))
++                    continue
++                if r is not None:
++                    break
++            model = r[0] if isinstance(r, tuple) else r
++            if model is None:
++                raise SWError(
++                    "échec d'ouverture du plan"
++                    + (f" (tentatives : {' | '.join(attempts)})" if attempts else "")
++                )
++            opened_by_us = True
++    else:
++        model = ctx.sw.ActiveDoc
++        if model is None:
++            raise SWError("aucun document actif : ouvre le plan ou fournis path")
++    try:
++        if int(sw_get(model, "GetType") or 0) != 3:
++            raise SWError("le document cible n'est pas un plan (.slddrw)")
++        typeinfo.flag_methods(model, "IDrawingDoc")
++        dims, n_views, dim_errors = _collect_dims(model)
++
++        # modèle référencé (pour les cotes manquantes) — analyse UNIQUEMENT si pièce
++        ref_model = None
++        ref_path = None
++        views = sw_get(model, "GetViews") or ()
++        for sheet in views:
++            if sheet is None:
++                continue
++            for view in sheet:
++                if view is None:
++                    continue
++                m, p = _drawing_model(view)
++                if m is not None:
++                    ref_model = m
++                    break
++                if p:
++                    ref_path = p
++            if ref_model is not None or ref_path:
++                break
++
++        if ref_model is None and ref_path:
++            try:
++                ref_model = ctx.sw.GetOpenDocumentByName(ref_path)
++            except Exception:  # noqa: BLE001
++                ref_model = None
++            if ref_model is None:
++                from sw_agent.verify import _byref_int
++                dt = 1 if ref_path.lower().endswith(".sldprt") else 2
++                try:
++                    r = ctx.sw.OpenDoc6(ref_path, dt, 1, "", _byref_int(), _byref_int())
++                except Exception:  # noqa: BLE001
++                    r = None
++                ref_model = r[0] if isinstance(r, tuple) else r
++                opened_ref = ref_model is not None
++
++        features: list[dict] = []
++        model_is_part = False
++        feat_errors = 0
++        if ref_model is not None:
++            try:
++                model_is_part = int(sw_get(ref_model, "GetType") or 0) == 1
++            except Exception:  # noqa: BLE001
++                model_is_part = False
++            if model_is_part:
++                features, feat_errors = _collect_features(ref_model)
++
++        report = analyze(dims, features, model_is_part=model_is_part)
++        report["drawing"] = path or str(sw_get(model, "GetPathName") or "(non enregistré)")
++        report["vues"] = n_views
++        report["erreurs_extraction"] = dim_errors + feat_errors
++        return report
++    finally:
++        if opened_by_us:
++            try:
++                ctx.sw.CloseDoc(str(sw_get(model, "GetTitle") or ""))
++            except Exception:  # noqa: BLE001
++                pass
++        if opened_ref and ref_model is not None:
++            try:
++                ctx.sw.CloseDoc(str(sw_get(ref_model, "GetTitle") or ""))
++            except Exception:  # noqa: BLE001
++                pass
+diff --git a/sidecar/sw_agent/typeinfo.py b/sidecar/sw_agent/typeinfo.py
+index 16dab2b..a57120b 100644
+--- a/sidecar/sw_agent/typeinfo.py
++++ b/sidecar/sw_agent/typeinfo.py
+@@ -53,7 +53,7 @@ CURATED: dict[str, frozenset[str]] = {
+     "IModelDocExtension": frozenset({"GetMassProperties2", "SelectByID2", "CreateMeasure", "GetWhatsWrong",
+                                      "CustomPropertyManager", "NeedsRebuild2", "HasDesignTable"}),
+     "IFeatureManager": frozenset({"GetFeatures", "GetFeatureCount", "GetFeatureTreeRootItem2"}),
+-    "IFeature": frozenset({"GetTypeName2", "GetTypeName", "IsSuppressed", "GetSpecificFeature2", "GetDefinition",
++    "IFeature": frozenset({"GetTypeName2", "GetTypeName", "IsSuppressed", "GetSpecificFeature2", "GetFirstDisplayDimension", "GetDefinition",
+                            "GetFaces", "GetNextFeature", "GetFirstSubFeature", "GetNextSubFeature",
+                            "GetErrorCode2", "GetParents", "GetChildren", "GetDisplayDimensions",
+                            "GetNameForSelection", "IsSuppressed2", "GetUpdateStamp"}),
+@@ -83,7 +83,8 @@ CURATED: dict[str, frozenset[str]] = {
+                               "GetReferencedConfiguration", "IsLoaded", "IsRoot", "IsHidden", "GetVisibility"}),
+     "IMathTransform": frozenset({"Inverse", "IInverse", "Multiply"}),
+     "IRefPlane": frozenset({"Transform"}),
+-    "IDisplayDimension": frozenset({"GetDimension2", "GetDimension", "GetNameForSelection"}),
++    "IDisplayDimension": frozenset({"GetDimension2", "GetDimension", "GetNameForSelection", "GetAnnotation"}),
++    "IAnnotation": frozenset({"GetPosition", "GetName"}),
+     "IDimension": frozenset({"GetSystemValue3", "GetValue3", "SetSystemValue3", "IsReference", "GetToleranceType"}),
+     "IInterferenceDetectionMgr": frozenset({"GetInterferenceCount", "GetInterferences", "Done"}),
+     "IInterference": frozenset({"GetComponentCount"}),
+diff --git a/sidecar/sw_agent/verify.py b/sidecar/sw_agent/verify.py
+index 1701e7b..f359fe6 100644
+--- a/sidecar/sw_agent/verify.py
++++ b/sidecar/sw_agent/verify.py
+@@ -59,6 +59,7 @@ _SKIP = {
+     "create_drawing_of", "rename_feature", "suppress_component",
+     "unsuppress_component", "create_configuration",
+     "select_entities",
++    "audit_drawing",                               # audit: COM non vérifiable sans plan réel
+ }
+ # P124: 从 _SKIP 搬出来验证的三组
+ _ASM_INSERT = {"insert_component"}
+diff --git a/sidecar/tests/test_audit_drawing.py b/sidecar/tests/test_audit_drawing.py
+new file mode 100644
+index 0000000..4c0da0f
+--- /dev/null
++++ b/sidecar/tests/test_audit_drawing.py
+@@ -0,0 +1,117 @@
++"""Tests de la logique PURE d'audit_drawing (aucun COM requis)."""
++from sw_agent.tools.audit import analyze, _mm
++
++
++def _dim(name, view="Vue1", value=0.05, reference=False, pos=None):
++    return {"name": name, "view": view, "value_m": value,
++            "pos": pos, "reference": reference}
++
++
++def _feat(name="Boss", ftype="Extrusion", suppressed=False, dims=()):
++    return {"name": name, "type": ftype, "suppressed": suppressed, "dims": list(dims)}
++
++
++# ---------- surcotation ----------
++
++def test_doublon_meme_cote_deux_fois():
++    dims = [_dim("D1@Sketch1", "Vue1"), _dim("D1@Sketch1", "Vue2")]
++    r = analyze(dims, [])
++    kinds = [s["type"] for s in r["surcotation"]]
++    assert "doublon" in kinds
++    doublon = next(s for s in r["surcotation"] if s["type"] == "doublon")
++    assert doublon["vues"] == ["Vue1", "Vue2"]
++    assert "2 fois" in doublon["explication"]
++
++
++def test_cote_reference_signalee():
++    r = analyze([_dim("D2@Sketch1", reference=True)], [])
++    refs = [s for s in r["surcotation"] if s["type"] == "reference"]
++    assert len(refs) == 1
++    assert refs[0]["cote"] == "D2@Sketch1"
++    assert "référence" in refs[0]["explication"]
++
++
++def test_chaine_fermee_dans_une_vue():
++    #30 +40 =70 dans la même vue → le total est signalé
++    dims = [_dim("D1", "Vue1", 0.030), _dim("D2", "Vue1", 0.040),
++            _dim("D3", "Vue1", 0.070)]
++    r = analyze(dims, [])
++    chains = [s for s in r["surcotation"] if s["type"] == "chaine_possible"]
++    assert len(chains) == 1
++    assert chains[0]["total"]["cote"] == "D3"
++    assert {p["cote"] for p in chains[0]["parties"]} == {"D1", "D2"}
++    assert chains[0]["total"]["valeur_mm"] == 70.0
++
++
++def test_chaine_fermee_cotes_de_vues_differentes_ignorees():
++    dims = [_dim("D1", "Vue1", 0.030), _dim("D2", "Vue1", 0.040),
++            _dim("D3", "Vue2", 0.070)]
++    r = analyze(dims, [])
++    assert not [s for s in r["surcotation"] if s["type"] == "chaine_possible"]
++
++
++def test_chaine_fermee_tolerance_001mm():
++    dims = [_dim("D1", "V", 0.030), _dim("D2", "V", 0.040),
++            _dim("D3", "V", 0.070005)]  #5 µm d'écart → accepté
++    r = analyze(dims, [])
++    assert [s for s in r["surcotation"] if s["type"] == "chaine_possible"]
++
++
++def test_sans_fausse_chaine():
++    dims = [_dim("D1", "V", 0.030), _dim("D2", "V", 0.040),
++            _dim("D3", "V", 0.075)]
++    r = analyze(dims, [])
++    assert not [s for s in r["surcotation"] if s["type"] == "chaine_possible"]
++
++
++# ---------- cotes manquantes ----------
++
++def test_feature_sans_cote_sur_plan_signalee():
++    features = [_feat("Trou1", "HoleWiz", dims=["D1@Sketch5", "D2@Sketch5"])]
++    r = analyze([], features, model_is_part=True)
++    assert len(r["manquantes"]) == 1
++    m = r["manquantes"][0]
++    assert m["feature"] == "Trou1"
++    assert m["cotes_modele"] == ["D1@Sketch5", "D2@Sketch5"]
++
++
++def test_feature_cotee_sur_plan_ok():
++    features = [_feat("Trou1", "HoleWiz", dims=["D1@Sketch5"])]
++    r = analyze([_dim("D1@Sketch5")], features, model_is_part=True)
++    assert r["manquantes"] == []
++
++
++def test_esquisse_et_features_supprimees_ignorees():
++    features = [
++        _feat("Sketch1", "ProfileFeature", dims=["D1@Sketch1"]),
++        _feat("Boss2", "Extrusion", suppressed=True, dims=["D1@Sketch2"]),
++    ]
++    r = analyze([], features, model_is_part=True)
++    assert r["manquantes"] == []
++
++
++def test_feature_sans_cotes_modele_ignoree():
++    features = [_feat("Move1", "MoveCopyBody")]
++    r = analyze([], features, model_is_part=True)
++    assert r["manquantes"] == []
++
++
++def test_assemblage_non_analyse():
++    features = [_feat("X", "Extrusion", dims=["D1@S"])]
++    r = analyze([], features, model_is_part=False)
++    assert r["manquantes"] == []
++    assert "assemblage" in r["infos"]["note"]
++
++
++# ---------- divers ----------
++
++def test_mm_arrondi():
++    assert _mm(0.070005) == 70.005
++    assert _mm(0.05) == 50.0
++
++
++def test_infos_et_reserve():
++    r = analyze([_dim("D1", reference=True)], [_feat(dims=["D1"])])
++    assert r["infos"]["cotes_analysees"] == 1
++    assert r["infos"]["cotes_reference"] == 1
++    assert "valider" in r["reserve"]
+diff --git a/src/renderer/i18n/tool-labels.ts b/src/renderer/i18n/tool-labels.ts
+index ff7b182..13a940a 100644
+--- a/src/renderer/i18n/tool-labels.ts
++++ b/src/renderer/i18n/tool-labels.ts
+@@ -102,6 +102,7 @@ export const TOOL_LABELS: LabelMap = {
+   insert_bom: { zh: '插入材料明细表', en: 'Insert BOM', fr: 'Insérer la nomenclature' },
+   add_drawing_note: { zh: '添加注释', en: 'Add note', fr: 'Ajouter une note' },
+   list_drawing_views: { zh: '列出工程图视图', en: 'List drawing views', fr: 'Lister les vues du plan' },
++audit_drawing: { zh: '审计图纸', en: 'Audit drawing', fr: 'Auditer le plan' },
+   // reference
+   create_plane: { zh: '创建基准面', en: 'Create plane', fr: 'Créer un plan' },
+   create_axis: { zh: '创建基准轴', en: 'Create axis', fr: 'Créer un axe' },
+-- 
+2.39.5
+

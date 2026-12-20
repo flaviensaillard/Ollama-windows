@@ -1,0 +1,131 @@
+From c6f320076439c1afdb270b1692e93b1adf4e8d51 Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 21:15:57 +0000
+Subject: [PATCH] =?UTF-8?q?batch=5Fexport=20:=20param=C3=A8tres=20tol?=
+ =?UTF-8?q?=C3=A9rants=20(aliases=20folder/directory/path,=20format=20?=
+ =?UTF-8?q?=C2=AB=20STEP=20AP214=20=C2=BB)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+qwen3:8b a inventé 'directory' au lieu de 'folder' (→ BAD_ARGS) et écrit
+'STEP AP214' en toutes lettres. L'outil accepte maintenant les trois alias de
+dossier et normalise les formulations de format ; message identique au
+registre si tout est vide (toujours BAD_ARGS).
+---
+ sidecar/sw_agent/tools/export.py   | 43 +++++++++++++++++++++++++-----
+ sidecar/tests/test_batch_export.py | 20 ++++++++++++++
+ 2 files changed, 57 insertions(+), 6 deletions(-)
+
+diff --git a/sidecar/sw_agent/tools/export.py b/sidecar/sw_agent/tools/export.py
+index bc7f4ce..ce5f5a9 100644
+--- a/sidecar/sw_agent/tools/export.py
++++ b/sidecar/sw_agent/tools/export.py
+@@ -92,6 +92,21 @@ _KIND = {".sldprt": "part", ".sldasm": "assembly", ".slddrw": "drawing"}
+ _FORMATS_OK = ("step", "pdf", "dxf")
+ 
+ 
++def _norm_format_token(tok: str):
++    """« STEP AP214 » / « ap214 » / « stp » → « step » ; sinon None.
++
++    Les petits modèles écrivent le format en toutes lettres (« STEP AP214 »)
++    au lieu du mot-clé — on normalise plutôt que de faire échouer l'outil."""
++    t = tok.strip().lower()
++    if "step" in t or "ap214" in t or t in ("stp", "214"):
++        return "step"
++    if "pdf" in t:
++        return "pdf"
++    if "dxf" in t:
++        return "dxf"
++    return None
++
++
+ def _parse_formats(formats: str) -> list | None:
+     """None = auto (pièces/assos → step ; plans → pdf+dxf)."""
+     raw = (formats or "auto").strip().lower()
+@@ -102,8 +117,11 @@ def _parse_formats(formats: str) -> list | None:
+         t = tok.strip()
+         if not t:
+             continue
+-        if t not in _FORMATS_OK:
+-            raise SWError(f"unknown format '{t}' (allowed: step, pdf, dxf — or 'auto')")
++        t = _norm_format_token(t)
++        if t is None:
++            raise SWError(
++                f"unknown format '{tok.strip()}' (allowed: step, pdf, dxf — "
++                "or 'auto' / 'STEP AP214')")
+         if t not in out:
+             out.append(t)
+     if not out:
+@@ -239,12 +257,24 @@ def _activate(ctx: Context, title: str):
+     return False, " | ".join(errs[-2:]) or "activation failed"
+ 
+ 
++def _resolve_folder(folder: str, directory: str, path: str) -> str:
++    """Les petits modèles inventent le nom du paramètre (« directory », « path »).
++    On accepte les trois — message identique au registre pour rester BAD_ARGS."""
++    src = (folder or directory or path or "").strip()
++    if not src:
++        raise SWError("tool batch_export missing required parameter: folder")
++    return src
++
++
+ @tool(
+     "batch_export",
+     "Batch-export every SolidWorks file of a folder: parts/assemblies → STEP (AP214), "
+     "drawings → PDF and/or DXF. One document at a time; a per-file failure never stops the batch.",
+     params={
+-        "folder": {"type": "string", "desc": "Source folder containing .sldprt/.sldasm/.slddrw files (absolute path)"},
++        "folder": {"type": "string", "desc": "Source folder containing .sldprt/.sldasm/.slddrw files (absolute path). Aliases accepted: directory, path", "default": ""},
++        "directory": {"type": "string", "desc": "Alias of folder (some models invent this name)", "default": ""},
++        "path": {"type": "string", "desc": "Alias of folder", "default": ""},
++        "format": {"type": "string", "desc": "Alias of formats — accepts 'STEP AP214', 'pdf,dxf'…", "default": ""},
+         "formats": {"type": "string", "desc": "'auto' (parts/assemblies→step, drawings→pdf+dxf) or a comma list like 'step' / 'pdf,dxf'", "default": "auto"},
+         "output": {"type": "string", "desc": "Output folder; default = next to each source file", "default": ""},
+         "recursive": {"type": "boolean", "desc": "Also process sub-folders", "default": False},
+@@ -252,10 +282,11 @@ def _activate(ctx: Context, title: str):
+     },
+     category="export",
+ )
+-def batch_export(ctx: Context, folder: str, formats: str = "auto", output: str = "",
++def batch_export(ctx: Context, folder: str = "", directory: str = "", path: str = "",
++                 format: str = "", formats: str = "auto", output: str = "",
+                  recursive: bool = False, overwrite: bool = False):
+-    folder = os.path.abspath(os.path.expanduser(folder))
+-    fmt_list = _parse_formats(formats)
++    folder = os.path.abspath(os.path.expanduser(_resolve_folder(folder, directory, path)))
++    fmt_list = _parse_formats((format or "").strip() or formats)
+     plan = _plan_files(folder, fmt_list, recursive)
+     if not plan:
+         raise SWError(
+diff --git a/sidecar/tests/test_batch_export.py b/sidecar/tests/test_batch_export.py
+index c21dfda..364fdc5 100644
+--- a/sidecar/tests/test_batch_export.py
++++ b/sidecar/tests/test_batch_export.py
+@@ -65,3 +65,23 @@ def test_plan_deterministic_order(tmp_path):
+     _mk(tmp_path, "z.sldprt", "a.sldprt", "m.slddrw")
+     names = [os.path.basename(p) for p, _t, _r in _plan_files(str(tmp_path), None, False)]
+     assert names == sorted(names)
++
++
++def test_parse_step_ap214_wording():
++    """Les modèles écrivent « STEP AP214 » en toutes lettres → normalisé en 'step'."""
++    from sw_agent.tools.export import _parse_formats
++    assert _parse_formats("STEP AP214") == ["step"]
++    assert _parse_formats("ap214") == ["step"]
++
++
++def test_resolve_folder_accepts_aliases():
++    """Le modèle a inventé 'directory' au lieu de 'folder' → l'outil doit passer."""
++    from sw_agent.tools.export import _resolve_folder
++    assert _resolve_folder("", "C:/data", "") == "C:/data"
++    assert _resolve_folder("C:/a", "C:/b", "C:/c") == "C:/a"
++    assert _resolve_folder(None, "C:/data", None) == "C:/data"
++    try:
++        _resolve_folder("", "", "")
++        raise AssertionError("should have raised")
++    except Exception as e:
++        assert "missing required parameter" in str(e)
+-- 
+2.39.5
+
