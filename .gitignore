@@ -1,9 +1,0 @@
-Millwright/
-
-# Artefacts Python de compilation et de tests
-__pycache__/
-*.py[cod]
-
-# Sorties synthétiques de smoke-test (PAS des datasets SFT)
-train/dataset.jsonl
-train/synthetic-smoke.jsonl

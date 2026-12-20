@@ -1,0 +1,75 @@
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 67804c2..3d089ea 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -42,21 +42,22 @@ _RESERVE = (
+ # dans son rapport (demande utilisateur v14 : axes, profondeurs de taraudage…).
+ _CONTROLE_VISUEL = [
+     "axes/centres = long-pointillé sur CHAQUE cylindre/trou/filetage — verdict "
+-    "PAR VUE en citant la vue ; la coupe A-A se juge SÉPARÉMENT : centre non "
+-    "vu explicitement le long de l'axe du cylindre dans CETTE coupe → « axes "
+-    "manquants (Vue en coupe A-A) » [BLOQUANT], jamais hérité des autres vues "
++    "PAR VUE en citant le NOM RÉEL de la vue ; chaque vue en coupe (si le plan "
++    "en contient une) se juge SÉPARÉMENT : centre absent dans CETTE vue → « axes "
++    "manquants (<nom de la vue>) » [BLOQUANT], jamais hérité d'une autre vue "
+     "(ISO128)",
+-    "profondeur cotée pour CHAQUE taraudage — manquante : [BLOQUANT] (ISO6410-1 "
+-    "— une profondeur par taraudage, même si les deux ont le même diamètre)",
++    "profondeur cotée pour CHAQUE taraudage présent sur le plan — manquante : "
++    "[BLOQUANT] (ISO6410-1). Si aucun taraudage n'existe sur ce plan → écrire "
++    "« N/A — aucun taraudage sur ce plan »",
+     "cartouche : unités, échelle, symbole de projection, norme de tolérance — "
+     "juger sur les valeurs API (infos.cartouche / infos.cartouche_feuille), "
+-    "pas sur la capture ; « matière vide » interdit si l'API la porte "
++    "puis sur la capture ; « matière vide » interdit si l'API la porte "
+     "(ISO5457)",
+     "hachures = coupe uniquement, jamais moletage (ISO128 — cf read_guidance "
+-    "\"normes\", section moletage ISO13444)",
++    "\"normes\", section moletage ISO13444). Si aucune vue en coupe n'existe "
++    "sur ce plan → « N/A — aucune vue en coupe »",
+     "aucune redondance d'appel : même filetage/cote répétée sans information "
+-    "nouvelle (ex. M5 rappelé2 ou3 fois sans profondeur ajoutée) = surcotation "
+-    "(ISO129-1 §1)",
++    "nouvelle sur plusieurs vues = surcotation (ISO129-1 §1)",
+ ]
+ 
+ _EPS_M = 1e-5          #0,01 mm : tolérance de recouvrement des chaînes
+@@ -1777,19 +1778,26 @@ def audit_drawing(ctx: Context, path: str = ""):
+                 _d.append("brut: " + " ⏎ ".join(ref_diag["vbs_brut"]))
+             if _d:
+                 report["infos"]["vbs_diag"] = " | ".join(_d)[:400]
+-            # v39 : PROTOCOLE — sans image, axes/profondeur/Ø sont non
+-            # jugeables ; la sortie d'outil (canal prouvé) impose l'étape
+-            # suivante plutôt que de laisser le modèle conclure « non vérifié »
++            # v39/v46 : PROTOCOLE générique — utilise les VRAIS noms de vues
++            # du plan (jamais « Vue en coupe A-A » codé en dur)
++            _ev = report["infos"].get("echelle_vues") or {}
++            _vues_plan = [k for k in _ev.keys() if not str(k).startswith("*")]
++            if not _vues_plan:
++                _vues_plan = [v for v in (views or []) if v and not str(v).startswith("*")]
++            _cibles_txt = (
++                " puis ".join(_vues_plan[:3])
++                if _vues_plan else "la vue principale et chaque vue de détail/coupe présente"
++            )
+             report["infos"]["etape_suivante"] = (
+-                "OBLIGATOIRE avant toute synthèse : analyze_view(recapture=true) "
+-                "sur Vue de mise en plan1 PUIS Vue en coupe A-A — les DEUX "
+-                "captures sont obligatoires, n'écris la synthèse qu'après les "
+-                "DEUX. Axes, profondeur de taraudage et Ø/longueur ne sont "
+-                "jugables QUE sur image ; un verdict « présent » sur une vue "
+-                "exige la capture de CETTE vue dans ce run — jamais "
+-                "d'héritage d'une autre vue. Échec du service vision → "
+-                "nouvelle tentative ; « non vérifié » seulement après échec "
+-                "répété (le dire en première ligne)."
++                f"OBLIGATOIRE avant toute synthèse : analyze_view(recapture=true) "
++                f"sur {_cibles_txt}. N'évalue QUE ce qui existe réellement sur CE "
++                "plan : pour tout élément absent du plan (coupe, taraudage, "
++                "hachures), écris « N/A — non présent sur ce plan » (jamais "
++                "[BLOQUANT] pour une fonction inexistante). Un verdict « présent » "
++                "ou « manquant » sur une vue exige la capture de CETTE vue dans "
++                "ce run — jamais d'héritage d'une autre vue. Échec du service "
++                "vision → nouvelle tentative ; « non vérifié » seulement après "
++                "échec répété."
+             )
+         if vbs_summary and len(det) < 6:
+             det.append(vbs_summary)
