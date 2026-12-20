@@ -1,0 +1,238 @@
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 807c21d..71fc6e0 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -657,7 +657,7 @@ If Err.Number = 0 Then
+       Err.Clear
+       nm = names(i)
+       res = ""
+-      cpm.Get3 nm, False, raw, res
++      t_nm = nm : cpm.Get3 t_nm, False, raw, res
+       If Err.Number = 0 Then
+         out.WriteLine "PROP|" & nm & "|" & res
+       Else
+@@ -686,7 +686,7 @@ If Err.Number = 0 Then
+                 Err.Clear
+                 snm = namesS(i)
+                 sres = ""
+-                cpmS.Get3 snm, False, sraw, sres
++                t_snm = snm : cpmS.Get3 t_snm, False, sraw, sres
+                 If Err.Number = 0 Then
+                   out.WriteLine "SPROP|" & CStr(sNames(si)) & "|" & snm & "|" & sres
+                 Else
+@@ -722,7 +722,7 @@ If cfgName <> "" Then
+             Err.Clear
+             nm = namesCfg(i)
+             res = ""
+-            cpmCfg.Get3 nm, False, raw, res
++            t_nm = nm : cpmCfg.Get3 t_nm, False, raw, res
+             If Err.Number = 0 Then
+               out.WriteLine "PROP|" & nm & "|" & res
+             Else
+@@ -763,7 +763,7 @@ If partPath <> "" Then
+           Err.Clear
+           nm = namesP(i)
+           res = ""
+-          cpmP.Get3 nm, False, raw, res
++          t_nm = nm : cpmP.Get3 t_nm, False, raw, res
+           If Err.Number = 0 Then
+             out.WriteLine "PPROP|" & nm & "|" & res
+           Else
+@@ -792,7 +792,7 @@ If partPath <> "" Then
+                 Err.Clear
+                 nm = namesPC(i)
+                 res = ""
+-                cpmPC.Get3 nm, False, raw, res
++                t_nm = nm : cpmPC.Get3 t_nm, False, raw, res
+                 If Err.Number = 0 Then
+                   out.WriteLine "PPROP|" & nm & "|" & res
+                 Else
+@@ -849,6 +849,9 @@ Sub WalkView(v, out)
+   Err.Clear
+   vname = v.Name
+   Err.Clear
++  vscl = v.Scale
++  If Err.Number = 0 Then out.WriteLine "VSCALE|" & vname & "|" & CStr(vscl)
++  Err.Clear
+   notes = v.GetNotes
+   If Err.Number = 0 Then
+     If Not IsEmpty(notes) Then
+@@ -961,6 +964,7 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+         n_note = n_prop = n_ann = n_dd = 0
+         mat_here = None
+         part_diag = ""
++        brut: list[str] = []
+         ann_types: dict[str, int] = {}
+         all_texts: list[str] = []
+         for ln in lines:
+@@ -968,10 +972,19 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+             if len(parts) < 2:
+                 continue
+             kind = parts[0]
++            if kind == "VSCALE" and len(parts) == 3:
++                try:
++                    ref_diag.setdefault("echelle_vues", {})[parts[1]] = float(
++                        parts[2].strip().replace(",", "."))
++                except ValueError:
++                    pass
++            elif kind in ("PROP", "PPROP", "SPROP") and len(brut) < 3:
++                # échantillon brut — la preuve terrain (v35 : {"": ""} = nm vidé)
++                brut.append(ln[:100])
+             if kind == "PROP" and len(parts) == 3:
+                 n_prop += 1
+                 nm, val = parts[1], parts[2].strip()
+-                if not val.startswith("<") and "@" not in val:
++                if nm and not val.startswith("<") and "@" not in val:
+                     # v31 : on stocke aussi les props vides — « scanné mais
+                     # vide » reste visible dans props_plan (comptage honnête).
+                     ref_diag.setdefault("props_plan", {})[nm] = val
+@@ -994,13 +1007,13 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+                 n_ann += 1
+                 tn = parts[2].strip() or "?"
+                 ann_types[tn] = ann_types.get(tn, 0) + 1
+-            elif kind == "PPROP" and len(parts) == 3:
+-                # props de la PIÈCE (v34 : distinctes du dessin)
++            elif kind == "PPROP" and len(parts) == 3 and parts[1]:
++                # props de la PIÈCE (v34 : distinctes du dessin) — clé vide = garbage
+                 ref_diag.setdefault("props_piece", {})[parts[1]] = parts[2].strip()
+                 if not mat_here and parts[2].strip() and re.search(
+                         r"mat.r|material", parts[1], re.I):
+                     mat_here = parts[2].strip()
+-            elif kind == "SPROP" and len(parts) == 4:
++            elif kind == "SPROP" and len(parts) == 4 and parts[2]:
+                 # props de FEUILLE (cartouche lié à la feuille — piègé v34)
+                 ref_diag.setdefault("props_feuille", {}).setdefault(
+                     parts[1], {})[parts[2]] = parts[3].strip()
+@@ -1020,6 +1033,8 @@ def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
+                                                 key=lambda kv: -kv[1])[:12])
+         if all_texts:
+             ref_diag["symboles"] = _symboles_des_textes(all_texts)
++        if brut:
++            part_diag += " || brut: " + " ⏎ ".join(brut)
+         return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
+                 f"{n_ann} annotations{part_diag}"
+                 + (f", types: {ref_diag['ann_types']}" if ann_types else ""))
+@@ -1500,12 +1515,26 @@ def audit_drawing(ctx: Context, path: str = ""):
+         # v34 : le cartouche doit être LU et PASSÉ AU MODÈLE — piège utilisateur
+         # (Treatment rempli, rapport « champ vide ») : les props API = source.
+         if isinstance(ref_diag, dict):
+-            if ref_diag.get("props_plan"):
+-                report["infos"]["cartouche"] = ref_diag["props_plan"]
+-            if ref_diag.get("props_feuille"):
+-                report["infos"]["cartouche_feuille"] = ref_diag["props_feuille"]
+-            if ref_diag.get("props_piece"):
+-                report["infos"]["props_piece"] = ref_diag["props_piece"]
++            cart = {k: v for k, v in (ref_diag.get("props_plan") or {}).items() if k}
++            if cart:
++                report["infos"]["cartouche"] = cart
++            else:
++                report["infos"]["cartouche_etat"] = (
++                    "aucune prop nommée lisible via API — voir l'échantillon "
++                    "« brut: » de erreurs_detail ; ne JAMAIS conclure « à "
++                    "compléter » sur cette base : échelle/unités sont dans "
++                    "infos.echelle_vues / infos.unites"
++                )
++            feuille = {s: {k: v for k, v in d.items() if k}
++                       for s, d in (ref_diag.get("props_feuille") or {}).items()}
++            feuille = {s: d for s, d in feuille.items() if d}
++            if feuille:
++                report["infos"]["cartouche_feuille"] = feuille
++            piece = {k: v for k, v in (ref_diag.get("props_piece") or {}).items() if k}
++            if piece:
++                report["infos"]["props_piece"] = piece
++            if ref_diag.get("echelle_vues"):
++                report["infos"]["echelle_vues"] = ref_diag["echelle_vues"]
+             report["infos"]["cartouche_consigne"] = (
+                 "Cartouche lu par API (props dessin + feuilles + pièce) : toute "
+                 "valeur listée est VRAIE — ne jamais écrire « champ vide » pour "
+@@ -1563,7 +1592,17 @@ def audit_drawing(ctx: Context, path: str = ""):
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v34"   # tampon : prouve quelle version a réellement tourné
++        try:
++            u = sw_get(model, "GetUnits")
++            if u is not None and not hasattr(u, "GetNames"):
++                _un = {0: "in", 1: "cm", 2: "mm", 3: "ft", 4: "m"}
++                try:
++                    report["infos"]["unites"] = _un.get(int(u), str(u))
++                except (TypeError, ValueError):
++                    report["infos"]["unites"] = str(u)
++        except Exception:  # noqa: BLE001
++            pass
++        report["build"] = "audit-v35"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index 624ca57..548d250 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -419,6 +419,27 @@ def test_v34_vbs_ansi_et_cartouche():
+     assert 'coupe A-A se juge SÉPARÉMENT' in src      # checklist = verdict par vue
+ 
+ 
++# ---------- v35 : Get3 ne reçoit jamais nm en ByRef + échantillon brut ----------
++
++def test_v35_get3_temp_et_echantillon():
++    """Run v34 : cartouche = {"": ""} → nm vidé (ByRef) ou lignes vides.
++    Fix : copie t_nm/t_snm pour Get3, clés vides filtrées, échantillon brut
++    dans le résumé (preuve terrain), échelle/unités exposées."""
++    src = open(A.__file__, encoding="utf-8").read()
++    # les5 sites Get3 passent une COPIE (nm/sn jamais ByRef)
++    assert src.count("t_nm = nm : cpm") == 4, "doc/config/pièce×2"
++    assert src.count("t_snm = snm : cpmS.Get3") == 1
++    assert src.count(": cpmPC.Get3 t_nm") == 1
++    for interdit in ("cpm.Get3 nm,", "cpmP.Get3 nm,", "cpmCfg.Get3 nm,",
++                     "cpmPC.Get3 nm,", "cpmS.Get3 snm,"):
++        assert interdit not in src, f"Get3 ByRef direct: {interdit}"
++    assert 'brut.append(ln[:100])' in src          # échantillon brut
++    assert '"VSCALE|"' in src                      # échelle par vue
++    assert 'echelle_vues' in src and '"unites"' in src
++    assert 'cartouche_etat' in src                 # jamais de {"": ""} au modèle
++    assert 'audit-v35' in src
++
++
+ # ---------- v32 : le VBS lit les props de la PIÈCE (Get3 python cassé) ----------
+ 
+ def test_v32_vbs_scanne_la_piece():
+diff --git a/src/main/llm/prompts.ts b/src/main/llm/prompts.ts
+index 3a9b37b..e81ae6b 100644
+--- a/src/main/llm/prompts.ts
++++ b/src/main/llm/prompts.ts
+@@ -20,7 +20,7 @@ export const ANALYZE_CHECKLIST = `
+ CHECKLIST OBLIGATOIRE — pour CHAQUE point donne un verdict « présent » ou « manquant » :
+ 1. Traits d'axe/centre sur tous cylindres, trous et filetages — vérifie CHAQUE vue et CITE la vue ; coupe A-A jugée SÉPARÉMENT : tu n'écris « présent » sur elle que si tu vois le long-pointillé le long de l'axe du cylindre DANS cette coupe, sinon « axes manquants (Vue en coupe A-A) » [BLOQUANT] (jamais hérité des autres vues) ; si la capture est trop petite pour trancher → « non vérifié » ; manquant (vu) : [BLOQUANT]
+ 2. Profondeur cotée pour CHAQUE taraudage — manquante : [BLOQUANT]
+-3. Cartouche : unités/échelle/norme + MATIÈRE/TRAITEMENT lus par l'API (infos.cartouche, infos.cartouche_feuille — une valeur API est VRAIE, ne déclare jamais « vide » ce que l'API porte) ; matière absente de l'API ET blanc à l'image : [BLOQUANT] avec la consigne matiere_consigne ; traitement/finition VIDES = normal, JAMAIS un finding ; traitement incompatible avec la matière (ex. trempe ou zincage sur POM) : [BLOQUANT] (cf guidance « normes » §12)
++3. Cartouche : unités = infos.unites, échelle = infos.echelle_vues (ou list_drawing_views), MATIÈRE/TRAITEMENT = infos.cartouche / infos.cartouche_feuille — une valeur API est VRAIE, ne déclare jamais « vide » ce que l'API porte ; si infos.cartouche_etat dit « aucune prop lisible », n'en conclus PAS « cartouche à compléter » (les champs restent à vérifier à l'image, sans finding) ; unités/échelle absentes des données seulement → « non lues » (jamais [BLOQUANT] sans vue) ; matière absente de l'API ET blanc à l'image : [BLOQUANT] avec la consigne matiere_consigne ; traitement/finition VIDES = normal, JAMAIS un finding ; traitement incompatible avec la matière (ex. trempe ou zincage sur POM) : [BLOQUANT] (cf guidance « normes » §12)
+ 4. Longueur totale et Ø extérieur cotés — absents : [BLOQUANT]
+ 5. Hachures de coupe : motif cohérent avec la matière — croisillons = NORMAL sur plastique (POM, PA, PEEK…) ; ne signale le motif que s'il contredit la matière (alors [secondaire])
+ Rappel : jamais le mot « moletage » sans désignation explicite sur le plan.`;
+@@ -162,7 +162,7 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply
+ - The substance = the tool's manquantes + controle_visuel fields plus what you actually see in the views (axis lines, thread depths, cartouche).
+ - FIXED severities (never flip between runs): axes/centres absents=[BLOQUANT], profondeur de taraudage non cotée=[BLOQUANT], matière absente du cartouche=[BLOQUANT], longueur totale ou Ø extérieur non cotés=[BLOQUANT]. Report EVERY absent item — never drop one.
+ - AXES = PER-VIEW EVIDENCE: never answer a bare « présent ». Centerlines are long-dash-dot lines crossing the hole/cylinder axes. To write « présent » you MUST name the view(s) and the centerlines you actually see (ex. « axes visibles sur Vue de mise en plan1 »); judge « Vue en coupe A-A » separately — a section without centerlines through its holes = « axes manquants (Vue en coupe A-A) » [BLOQUANT]. Dimension witness/extension lines and contour symmetry are NOT axes; no citable centerline in a view → manquant [BLOQUANT] for that view.
+-- CARTOUCHE = API FIRST: infos.cartouche (drawing props), infos.cartouche_feuille (sheet props) and infos.props_piece are the authoritative title-block values — quote them; NEVER write « champ vide » / « non renseignée » for a field the API lists; a Treatment value present in the API must be compared to the material (bible §12 — incompatible = anomaly [BLOQUANT], compatible or empty = normal, never a finding).
++- CARTOUCHE = API FIRST: infos.cartouche (drawing props), infos.cartouche_feuille (sheet props), infos.props_piece, infos.echelle_vues (view scales) and infos.unites (units) are the authoritative drawing values — quote them; NEVER write « champ vide » / « non renseignée » for a field the API lists; a Treatment value present in the API must be compared to the material (bible §12 — incompatible = anomaly [BLOQUANT], compatible or empty = normal, never a finding). If infos.cartouche_etat says « aucune prop lisible », do NOT conclude « cartouche à compléter » from that alone — scale/units live in infos.echelle_vues / infos.unites; absent data = « non lu », never [BLOQUANT] without a visual.
+ - VIEW LABELS: in findings, NEVER use positional names (« vue de gauche », « vue de droite », « vue du haut »…). Cite the drawing's own view names from the audit data verbatim (« Vue de mise en plan1/2/4 », « Vue en coupe A-A ») — the M5×0.8 redundancy must read « répétée sur Vue de mise en planX et Vue en coupe A-A ». A side may be described only with the first-angle rule (the view PLACED left SHOWS the right side).
+ - Cartouche: treatment/finishing EMPTY fields are NORMAL (many parts ship as-machined) — never a finding; only an INCOMPATIBLE treatment for the material (e.g. hardening or zinc plating on POM) is [BLOQUANT]. Hatching pattern depends on the material: CRICSSCROSS on plastics (POM/PA/PEEK) is CORRECT — never flag it as an anomaly on a plastic part (read_guidance('normes') §12).
+ - STAY ON THE DRAWING: when the user asks to audit a plan, work only with audit_drawing and analyze_view on the sheet. Do NOT open, list or analyze the 3D part yourself — the tool already compares the plan against its model internally; your eyes belong on the plan.
+diff --git a/tests/sw-tools.test.mjs b/tests/sw-tools.test.mjs
+index a50bd19..d89ab59 100644
+--- a/tests/sw-tools.test.mjs
++++ b/tests/sw-tools.test.mjs
+@@ -108,6 +108,13 @@ test('v31 identité Alice + nommage des vues', () => {
+   assert.ok(AGENT_SYSTEM_PROMPT.includes('LEFT shows the RIGHT side'), 'règle vues premier angle');
+ });
+ 
++// v35 : échelle/unités/norme de données — ne plus conclure « à compléter »
++test('v35 échelle + unités exposées, cartouche_etat honnête', () => {
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('infos.echelle_vues'), 'échelle');
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('infos.unites'), 'unités');
++  assert.ok(AGENT_SYSTEM_PROMPT.includes('cartouche_etat'), 'état honnête');
++});
++
+ // v34 : cartouche = API first + guidance analyze_view + axe de coupe explicite
+ test('v34 cartouche API + axes coupe A-A', () => {
+   assert.ok(AGENT_SYSTEM_PROMPT.includes('CARTOUCHE = API FIRST'), 'règle API');

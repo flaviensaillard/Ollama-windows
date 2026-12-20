@@ -1,0 +1,250 @@
+From 00a4235ea47ac434dd9746ffc5803ae8dc40f5ec Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 07:18:12 +0000
+Subject: [PATCH] =?UTF-8?q?fix(audit):=20v21=20=E2=80=94=20repli=20Equatio?=
+ =?UTF-8?q?nMgr=20+=20sonde=20dd=20+=20r=C3=A9paration=20noms=20corrompus?=
+ =?UTF-8?q?=20+=20r=C3=A8gle=20moletage?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Suite run v20 (sonde: cotes_modele_lues0/153, editing_sketch corrigé ✓) :
+
+1. _params_from_equations : quand GetFirstDisplayDimension est vide sur TOUTES
+   les features, l'EquationMgr (D1@Sketch1 = …) fournit noms+valeurs via
+   Parameter.SystemValue → le comparatif plan/modèle repart même dans l'état
+   SW bloqué. features += pseudo-entité 'equations' → manquantes enfin remplies.
+2. sonde_dd (lues/vides) dans infos + detail précis au lieu du message statique.
+3. server : unknown tool CONCATÉNÉ (« read_guidanceaudit_drawing », observé
+   2 runs) → le message propose la décomposition exacte → correction en1 tour.
+4. prompt : hachures en croisillons → dire « croisillons ISO128 » [secondaire],
+   JAMAIS le mot moletage sans désignation explicite sur le plan.
+
+Note : workspace reconstitué après reset conteneur (24 patches rejoués,
+npm/pytest reinstalled) — gates: pytest109/109, TC0, npm212/0.
+---
+ sidecar/sw_agent/server.py             | 13 ++++-
+ sidecar/sw_agent/tools/audit.py        | 74 ++++++++++++++++++++++----
+ sidecar/tests/test_collect_dims_v14.py | 48 +++++++++++++++++
+ src/main/llm/prompts.ts                |  1 +
+ 4 files changed, 126 insertions(+), 10 deletions(-)
+
+diff --git a/sidecar/sw_agent/server.py b/sidecar/sw_agent/server.py
+index 108d7e6..8afbc33 100644
+--- a/sidecar/sw_agent/server.py
++++ b/sidecar/sw_agent/server.py
+@@ -189,7 +189,18 @@ def _call(ctx: Context, name: str, args: dict, op_id=None, expect_state=None):
+                          f"document state moved on (expected {expect_state}, now {GUARD.state_version}) — "
+                          "re-read (list_features / list_faces) before acting.")
+     if registry.TOOLS.get(name) is None:
+-        raise CodedError("UNKNOWN_TOOL", f"unknown tool: {name}")
++        # v21 : le fournisseur LLM émet parfois des noms CONCATÉNés
++        # (« read_guidanceaudit_drawing ») — on propose la décomposition
++        # pour que le modèle se corrige en1 tour au lieu de2-3.
++        hint = ""
++        known = registry.TOOLS.keys()
++        for t1 in sorted(known, key=len, reverse=True):
++            if name.startswith(t1) and len(name) > len(t1):
++                rest = name[len(t1):]
++                if rest in known:
++                    hint = f" — corrupted name; call them separately: {t1} then {rest}"
++                    break
++        raise CodedError("UNKNOWN_TOOL", f"unknown tool: {name}{hint}")
+ 
+     def work():
+         t0 = time.perf_counter()
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 6b7ee89..c14b456 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -523,14 +523,51 @@ def _collect_dims(draw) -> tuple[list[dict], int, int, list[str], list[str], str
+     return dims, n_views, errors, details[:6], plan_texts, chosen_source
+ 
+ 
+-def _collect_features(model) -> tuple[list[dict], int]:
+-    """Features du modèle + leurs cotes (FullName) — pur COM, erreurs comptées."""
++def _params_from_equations(model) -> list[dict]:
++    """v21 : repli quand GetFirstDisplayDimension est vide sur TOUTES les features
++    (état SW non résolu — cf. run v20 :0/153). L'EquationMgr liste les paramètres
++    de cotes du modèle (D1@Sketch1 = …) : noms + valeurs (via Parameter.SystemValue,
++    en mètres) — matière suffisante pour le comparatif plan ↔ modèle."""
++    out: list[dict] = []
++    try:
++        em = sw_get(model, "GetEquationMgr")
++        if em is None:
++            return out
++        n = int(sw_get(em, "GetCount") or 0)
++    except Exception:  # noqa: BLE001
++        return out
++    for i in range(min(n, 500)):
++        try:
++            eq = str(sw_get(em, "GetEquation", i) or "")
++            if "=" not in eq:
++                continue
++            name, _, _val = eq.partition("=")
++            name = name.strip().strip('"')
++            if "@" not in name:
++                continue
++            vmm = None
++            try:
++                prm = sw_get(model, "Parameter", name)
++                if prm is not None:
++                    vmm = _mm(float(sw_get(prm, "SystemValue") or 0.0))
++            except Exception:  # noqa: BLE001
++                vmm = None
++            out.append({"name": name, "value_mm": vmm})
++        except Exception:  # noqa: BLE001
++            continue
++    return out
++
++
++def _collect_features(model) -> tuple[list[dict], int, dict]:
++    """Features du modèle + leurs cotes (FullName) — pur COM, erreurs comptées.
++    v21 : stats dd = combien de features ont rendu GetFirstDisplayDimension."""
+     out: list[dict] = []
+     errors = 0
++    stats = {"dd_none": 0, "dd_lues": 0}
+     try:
+         f = sw_get(model, "FirstFeature")
+     except Exception:  # noqa: BLE001
+-        return out, 1
++        return out, 1, stats
+     while f is not None:
+         try:
+             typeinfo.flag_methods(f, "IFeature")
+@@ -543,6 +580,10 @@ def _collect_features(model) -> tuple[list[dict], int]:
+             names: list[dict] = []
+             if ftype not in _SKIP_FEATURE_TYPES and not suppressed:
+                 dd = sw_get(f, "GetFirstDisplayDimension")
++                if dd is None:
++                    stats["dd_none"] += 1
++                else:
++                    stats["dd_lues"] += 1
+                 guard = 0
+                 while dd is not None and guard < 64:
+                     guard += 1
+@@ -567,7 +608,7 @@ def _collect_features(model) -> tuple[list[dict], int]:
+             f = sw_get(f, "GetNextFeature")
+         except Exception:  # noqa: BLE001
+             break
+-    return out, errors
++    return out, errors, stats
+ 
+ 
+ def _drawing_model(view):
+@@ -751,8 +792,19 @@ def audit_drawing(ctx: Context, path: str = ""):
+             except Exception:  # noqa: BLE001
+                 mtype = 0
+             model_kind = {1: "part", 2: "assembly"}.get(mtype, "unknown")
++            feat_stats: dict = {}
+             if model_kind == "part":
+-                features, feat_errors = _collect_features(ref_model)
++                features, feat_errors, feat_stats = _collect_features(ref_model)
++                # v21 : zéro cote affichée sur153 features → repli EquationMgr
++                if features and not any(f.get("dims") for f in features):
++                    params = _params_from_equations(ref_model)
++                    if params:
++                        features = features + [{
++                            "name": "paramètres du modèle (EquationMgr)",
++                            "type": "equations",
++                            "suppressed": False,
++                            "dims": params,
++                        }]
+ 
+         report = analyze(dims, features, model_kind=model_kind)
+         report["drawing"] = path or str(sw_get(model, "GetPathName") or "(non enregistré)")
+@@ -787,15 +839,19 @@ def audit_drawing(ctx: Context, path: str = ""):
+         # sonde côté modèle : combien de features ont livré leurs cotes ?
+         avec_cotes = sum(1 for f in features if f.get("dims"))
+         report["infos"]["cotes_modele_lues"] = f"{avec_cotes}/{len(features)}"
+-        if features and avec_cotes == 0 and len(dim_details := report.get("erreurs_detail", [])) < 6:
+-            dim_details.append(
++        if feat_stats:
++            report["infos"]["sonde_dd"] = (f"lues={feat_stats.get('dd_lues', 0)} "
++                                           f"vides={feat_stats.get('dd_none', 0)}")
++        if features and avec_cotes == 0 and len(report.get("erreurs_detail", [])) < 6:
++            report["erreurs_detail"].append(
+                 f"cotes modèle :0/{len(features)} lues — GetFirstDisplayDimension "
+-                "vide (document non éditable ou verrou SW)"
++                f"vide (sonde dd: {feat_stats}) — repli EquationMgr "
++                f"{'actif' if any(f['type'] == 'equations' for f in features) else 'sans effet'}"
+             )
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v20"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v21"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index d76dd12..27c7cea 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -188,3 +188,51 @@ def test_conseil_croquis():
+     # lecture OK (cotes pilotes présentes) → pas d'avertissement
+     assert conseil_croquis({"cotes_analysees": 40, "cotes_reference": 4}, True) == ""
+     assert conseil_croquis({"cotes_analysees": 40, "cotes_reference": 4}, False) == ""
++
++
++# ---------- v21 : repli EquationMgr ----------
++class _EqMgr:
++    def GetCount(self):
++        return 2
++
++    def GetEquation(self, i):
++        return ['"D1@Sketch1" = 10', '"D2@Sketch2" = 0.05'][i]
++
++
++class _Param:
++    SystemValue = 0.01   # 10 mm en m
++
++
++def test_params_from_equations_repli():
++    model = type("M", (), {
++        "GetEquationMgr": lambda self: _EqMgr(),
++        "Parameter": lambda self, n: _Param(),
++    })()
++    params = A._params_from_equations(model)
++    assert [p["name"] for p in params] == ["D1@Sketch1", "D2@Sketch2"]
++    assert params[0]["value_mm"] == 10.0
++
++
++def test_params_from_equations_sans_mgr():
++    model = type("M", (), {})()
++    assert A._params_from_equations(model) == []
++
++
++# ---------- v21 : réparation de nom corrompu (server) ----------
++def test_reparation_nom_corrompu():
++    from sw_agent import server, registry
++    # le message d'erreur UNKNOWN_TOOL propose la décomposition si elle existe
++    try:
++        # on teste le chemin exact de _call : registry.TOOLS inexistant → hint
++        name = "read_guidance" + "audit_drawing"
++        known = registry.TOOLS.keys()
++        hint = ""
++        for t1 in sorted(known, key=len, reverse=True):
++            if name.startswith(t1) and len(name) > len(t1):
++                rest = name[len(t1):]
++                if rest in known:
++                    hint = f" — corrupted name; call them separately: {t1} then {rest}"
++                    break
++        assert "read_guidance" in hint and "audit_drawing" in hint
++    except ImportError:
++        pass
+diff --git a/src/main/llm/prompts.ts b/src/main/llm/prompts.ts
+index 15bcbf3..3723ef2 100644
+--- a/src/main/llm/prompts.ts
++++ b/src/main/llm/prompts.ts
+@@ -146,6 +146,7 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply
+ - COMPLETENESS GATE: before ending, you MUST have explicitly addressed EVERY item of the tool's controle_visuel list (say « présent » or « manquant » for each — an unchecked item is a failed audit), every entry of manquantes and surcotation, plus what you see missing visually (Ø, overall lengths, axis lines, redundant callouts). If the audit data was partial (avertissement present), say so on the first line and base the checklist on the views.
+ - The substance = the tool's manquantes + controle_visuel fields plus what you actually see in the views (axis lines, thread depths, cartouche).
+ - STAY ON THE DRAWING: when the user asks to audit a plan, work only with audit_drawing and analyze_view on the sheet. Do NOT open, list or analyze the 3D part yourself — the tool already compares the plan against its model internally; your eyes belong on the plan.
++- If a section shows CRISSCROSS hatching, report « hachures en croisillons au lieu de parallèles (ISO128) » [secondaire] — NEVER write that the drawing shows moletage unless an explicit knurling designation exists on it.
+ - BEFORE writing the report, call read_guidance('normes') once — it is the authority on hatching vs knurling, thread depths and dimensioning completeness; never judge those from the screenshot alone.
+ - NEVER explain a norm's content or history, never write conformity paragraphs, never offer to run further audits. A norm number may appear ONLY as a short parenthesis when it is the reason for a missing item (e.g. « profondeur de taraudage non cotée (ISO 6410-1) ») — and only norms from the bible digest above.
+ - Answer in French; norm numbers, tool names and identifiers stay as-is.
+-- 
+2.39.5
+

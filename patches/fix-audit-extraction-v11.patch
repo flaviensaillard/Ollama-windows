@@ -1,0 +1,289 @@
+From 9308f8979defe89012745745a33a1dc26cbd307d Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:38:59 +0000
+Subject: [PATCH] =?UTF-8?q?fix=20v11=20:=20audit=20extraction=20(flag=20IV?=
+ =?UTF-8?q?iew)=20+=20mod=C3=A8le=20r=C3=A9f.=20+=20attente=20fournisseur?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Live de l'utilisateur (Groq, plan M-260061-4 pièce33) : vues=2, erreurs=2,
+cotes=0, note « assemblage » fausse + retries épuisés avant la fenêtre TPM.
+
+1. audit _collect_dims : flag_methods(view,'IView') OUBLIÉ → late-binding
+   résolvait GetDisplayDimensions en entier (P15) → TypeError par vue →0 cote
+   en silence. + contrôle isinstance + erreurs_detail[] (diagnostic live).
+2. résolution du modèle : ignorer l'auto-référence (vue feuille = le plan),
+   ne garder que types1/2, garde .slddrw sur le chemin, kind
+   part/assembly/unknown avec notes FR dédiées (fini le faux « assemblage »).
+3. retry : suggestedWaitMs() lit « try again in20.66s » (Groq429) et attend
+   jusqu'à45 s — avant, backoff1-2-4-8 s s'épuisait avant la fenêtre TPM.
+4. message de retry honnête : « Service momentanément indisponible »
+   (l'ancien « Perturbation réseau » visait les rate-limits, pas le réseau).
+
+pytest93/93 (+1 unknown), TC0, npm170/6 (= baseline +1).
+---
+ sidecar/sw_agent/tools/audit.py     | 58 ++++++++++++++++++++---------
+ sidecar/tests/test_audit_drawing.py | 16 +++++---
+ src/main/agent/retry.ts             | 16 +++++++-
+ tests/agent-loop.test.mjs           |  8 ++++
+ 4 files changed, 74 insertions(+), 24 deletions(-)
+
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index b393058..eeafb6c 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -45,11 +45,12 @@ def _mm(v: float) -> float:
+ # FONCTIONS PURES (détection)                                                  #
+ # --------------------------------------------------------------------------- #
+ 
+-def analyze(dims: list[dict], features: list[dict], model_is_part: bool = True) -> dict:
++def analyze(dims: list[dict], features: list[dict], model_kind: str = "part") -> dict:
+     """→ {surcotation: [...], manquantes: [...], infos: {...}} — pur, testable.
+ 
+     dims:    [{name, view, value_m, pos, reference}]
+     features: [{name, type, suppressed, dims: [FullName...]}]  (côté modèle)
++    model_kind: "part" | "assembly" | "unknown" — nature du modèle référencé
+     """
+     findings_sur: list[dict] = []
+     findings_man: list[dict] = []
+@@ -118,7 +119,7 @@ def analyze(dims: list[dict], features: list[dict], model_is_part: bool = True)
+                 break  # un résultat par total suffit
+ 
+     #4) cotes du modèle absentes du plan (pièces uniquement)
+-    if model_is_part:
++    if model_kind == "part":
+         displayed = set(by_name)
+         for f in features:
+             if f.get("suppressed") or f["type"] in _SKIP_FEATURE_TYPES:
+@@ -141,10 +142,12 @@ def analyze(dims: list[dict], features: list[dict], model_is_part: bool = True)
+     infos = {
+         "cotes_analysees": len(dims),
+         "cotes_reference": sum(1 for d in dims if d.get("reference")),
+-        "features_analysees": len(features) if model_is_part else 0,
++        "features_analysees": len(features) if model_kind == "part" else 0,
+     }
+-    if not model_is_part:
++    if model_kind == "assembly":
+         infos["note"] = "assemblage : cotes manquantes non analysées en v1"
++    elif model_kind == "unknown":
++        infos["note"] = "modèle référencé introuvable : cotes manquantes non analysées"
+     return {"surcotation": findings_sur, "manquantes": findings_man,
+             "infos": infos, "reserve": _RESERVE}
+ 
+@@ -153,22 +156,30 @@ def analyze(dims: list[dict], features: list[dict], model_is_part: bool = True)
+ # EXTRACTION COM                                                               #
+ # --------------------------------------------------------------------------- #
+ 
+-def _collect_dims(draw) -> tuple[list[dict], int, int]:
+-    """→ (dims, nb_vues, nb_erreurs). Vue feuille incluse pour les cotes feuille."""
++def _collect_dims(draw) -> tuple[list[dict], int, int, list[str]]:
++    """→ (dims, nb_vues, nb_erreurs, détails). Vue feuille incluse pour les cotes feuille."""
+     dims: list[dict] = []
+     views = sw_get(draw, "GetViews") or ()
+     n_views = 0
+     errors = 0
++    details: list[str] = []
+     for sheet in views:
+         if sheet is None:
+             continue
+         for view in sheet:
+             if view is None:
+                 continue
++            # v11 : SANS flag IView, le late-binding résout GetDisplayDimensions en
++            # entier (symptôme P15) → TypeError à l'itération → vue perdue en silence
++            # (vu en live : vues=2, erreurs=2, cotes=0).
++            typeinfo.flag_methods(view, "IView")
+             n_views += 1
++            vname = "?"
+             try:
+                 vname = str(sw_get(view, "GetName2") or "")
+                 arr = sw_get(view, "GetDisplayDimensions") or ()
++                if not isinstance(arr, (list, tuple)):
++                    raise TypeError(f"GetDisplayDimensions → {type(arr).__name__} (flag IView ?)")
+                 for dd in arr:
+                     if dd is None:
+                         continue
+@@ -205,9 +216,11 @@ def _collect_dims(draw) -> tuple[list[dict], int, int]:
+                         })
+                     except Exception:  # noqa: BLE001
+                         errors += 1
+-            except Exception:  # noqa: BLE001
++            except Exception as e:  # noqa: BLE001
+                 errors += 1
+-    return dims, n_views, errors
++                if len(details) < 6:
++                    details.append(f"{vname} : {e}")
++    return dims, n_views, errors, details
+ 
+ 
+ def _collect_features(model) -> tuple[list[dict], int]:
+@@ -330,7 +343,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+         if int(sw_get(model, "GetType") or 0) != 3:
+             raise SWError("le document cible n'est pas un plan (.slddrw)")
+         typeinfo.flag_methods(model, "IDrawingDoc")
+-        dims, n_views, dim_errors = _collect_dims(model)
++        dims, n_views, dim_errors, dim_details = _collect_dims(model)
+ 
+         # modèle référencé (pour les cotes manquantes) — analyse UNIQUEMENT si pièce
+         ref_model = None
+@@ -342,11 +355,19 @@ def audit_drawing(ctx: Context, path: str = ""):
+             for view in sheet:
+                 if view is None:
+                     continue
++                typeinfo.flag_methods(view, "IView")
+                 m, p = _drawing_model(view)
+                 if m is not None:
+-                    ref_model = m
+-                    break
+-                if p:
++                    # auto-référence possible (vue feuille → le plan lui-même) :
++                    # on ne garde que pièces (1) et assemblages (2).
++                    try:
++                        mtype = int(sw_get(m, "GetType") or 0)
++                    except Exception:  # noqa: BLE001
++                        mtype = 0
++                    if mtype in (1, 2):
++                        ref_model = m
++                        break
++                if p and ref_path is None and not str(p).lower().endswith(".slddrw"):
+                     ref_path = p
+             if ref_model is not None or ref_path:
+                 break
+@@ -367,20 +388,23 @@ def audit_drawing(ctx: Context, path: str = ""):
+                 opened_ref = ref_model is not None
+ 
+         features: list[dict] = []
+-        model_is_part = False
++        model_kind = "unknown"
+         feat_errors = 0
+         if ref_model is not None:
+             try:
+-                model_is_part = int(sw_get(ref_model, "GetType") or 0) == 1
++                mtype = int(sw_get(ref_model, "GetType") or 0)
+             except Exception:  # noqa: BLE001
+-                model_is_part = False
+-            if model_is_part:
++                mtype = 0
++            model_kind = {1: "part", 2: "assembly"}.get(mtype, "unknown")
++            if model_kind == "part":
+                 features, feat_errors = _collect_features(ref_model)
+ 
+-        report = analyze(dims, features, model_is_part=model_is_part)
++        report = analyze(dims, features, model_kind=model_kind)
+         report["drawing"] = path or str(sw_get(model, "GetPathName") or "(non enregistré)")
+         report["vues"] = n_views
+         report["erreurs_extraction"] = dim_errors + feat_errors
++        if dim_details:
++            report["erreurs_detail"] = dim_details[:6]
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_audit_drawing.py b/sidecar/tests/test_audit_drawing.py
+index 4c0da0f..0796273 100644
+--- a/sidecar/tests/test_audit_drawing.py
++++ b/sidecar/tests/test_audit_drawing.py
+@@ -68,7 +68,7 @@ def test_sans_fausse_chaine():
+ 
+ def test_feature_sans_cote_sur_plan_signalee():
+     features = [_feat("Trou1", "HoleWiz", dims=["D1@Sketch5", "D2@Sketch5"])]
+-    r = analyze([], features, model_is_part=True)
++    r = analyze([], features, model_kind="part")
+     assert len(r["manquantes"]) == 1
+     m = r["manquantes"][0]
+     assert m["feature"] == "Trou1"
+@@ -77,7 +77,7 @@ def test_feature_sans_cote_sur_plan_signalee():
+ 
+ def test_feature_cotee_sur_plan_ok():
+     features = [_feat("Trou1", "HoleWiz", dims=["D1@Sketch5"])]
+-    r = analyze([_dim("D1@Sketch5")], features, model_is_part=True)
++    r = analyze([_dim("D1@Sketch5")], features, model_kind="part")
+     assert r["manquantes"] == []
+ 
+ 
+@@ -86,23 +86,29 @@ def test_esquisse_et_features_supprimees_ignorees():
+         _feat("Sketch1", "ProfileFeature", dims=["D1@Sketch1"]),
+         _feat("Boss2", "Extrusion", suppressed=True, dims=["D1@Sketch2"]),
+     ]
+-    r = analyze([], features, model_is_part=True)
++    r = analyze([], features, model_kind="part")
+     assert r["manquantes"] == []
+ 
+ 
+ def test_feature_sans_cotes_modele_ignoree():
+     features = [_feat("Move1", "MoveCopyBody")]
+-    r = analyze([], features, model_is_part=True)
++    r = analyze([], features, model_kind="part")
+     assert r["manquantes"] == []
+ 
+ 
+ def test_assemblage_non_analyse():
+     features = [_feat("X", "Extrusion", dims=["D1@S"])]
+-    r = analyze([], features, model_is_part=False)
++    r = analyze([], features, model_kind="assembly")
+     assert r["manquantes"] == []
+     assert "assemblage" in r["infos"]["note"]
+ 
+ 
++def test_modele_inconnu_note_dediee():
++    r = analyze([], [], model_kind="unknown")
++    assert r["manquantes"] == []
++    assert "introuvable" in r["infos"]["note"]
++
++
+ # ---------- divers ----------
+ 
+ def test_mm_arrondi():
+diff --git a/src/main/agent/retry.ts b/src/main/agent/retry.ts
+index f58181d..615ba36 100644
+--- a/src/main/agent/retry.ts
++++ b/src/main/agent/retry.ts
+@@ -24,6 +24,15 @@ function errText(e: unknown): string {
+   return String(e);
+ }
+ 
++/** Wait the PROVIDER itself asks for (Groq429: "Please try again in20.66s"). */
++export function suggestedWaitMs(text: string): number {
++  const m = /try again in\s*([\d.]+)\s*s/i.exec(text);
++  if (!m) return 0;
++  const s = parseFloat(m[1]);
++  if (!Number.isFinite(s) || s <= 0) return 0;
++  return Math.min(45000, Math.round(s * 1000));
++}
++
+ const TRANSIENT_CODES = new Set(['LLM_TIMEOUT', 'LLM_NETWORK_ERROR']);
+ const TRANSIENT_MSG =
+   /timeout|eai_again|enotfound|econnreset|econnrefused|etimedout|temporarily|overloaded|rate.?limit|too many requests|\b429\b|\b50[0-3]\b|service unavailable|internal server error|bad gateway/;
+@@ -47,8 +56,11 @@ export async function withRetry<T>(
+       const msg = errText(e).toLowerCase();
+       const transient = TRANSIENT_CODES.has(code) || TRANSIENT_MSG.test(msg);
+       if (!transient || attempt >= retries || opts.signal?.aborted) throw e;
+-      opts.onEvent?.({ type: 'text', text: `(Perturbation réseau — nouvelle tentative ${attempt + 1}/${retries}…)` });
+-      await new Promise((r) => setTimeout(r, delay(attempt)));
++      // v11 : honore l'attente demandée par le fournisseur (fenêtre TPM Groq ≈20 s)
++      // par-dessus notre backoff — sinon les tentatives s'épuisent avant la fenêtre.
++      const wait = Math.min(45000, Math.max(delay(attempt), suggestedWaitMs(errText(e))));
++      opts.onEvent?.({ type: 'text', text: `(Service momentanément indisponible — nouvelle tentative ${attempt + 1}/${retries}…)` });
++      await new Promise((r) => setTimeout(r, wait));
+     }
+   }
+ }
+diff --git a/tests/agent-loop.test.mjs b/tests/agent-loop.test.mjs
+index c60ff59..e15355b 100644
+--- a/tests/agent-loop.test.mjs
++++ b/tests/agent-loop.test.mjs
+@@ -121,3 +121,11 @@ test('withRetry: erreur non transitoire → échec immédiat (1 appel)', async (
+   assert.equal(calls, 1);
+   assert.equal(notes.length, 0);
+ });
++
++test('suggestedWaitMs: lit « try again in Xs » et plafonne à45 s', async () => {
++  const { suggestedWaitMs } = await import('../dist/main/main/agent/retry.js');
++  assert.equal(suggestedWaitMs('Please try again in20.662499999s. Need more tokens?'),20662);
++  assert.equal(suggestedWaitMs('no hint here'),0);
++  assert.equal(suggestedWaitMs('try again in3600s'),45000);
++  assert.equal(suggestedWaitMs('try again in0.5s'),500);
++});
+-- 
+2.39.5
+

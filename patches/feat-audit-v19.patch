@@ -1,0 +1,84 @@
+From a4c6625d6bedca1473cfa325fd6b4ed613267c4f Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:54:28 +0000
+Subject: [PATCH] =?UTF-8?q?feat(audit):=20v19=20=E2=80=94=20porte=20de=20c?=
+ =?UTF-8?q?ompl=C3=A9tude=20du=20rapport=20+=20contr=C3=B4le=20redondance?=
+ =?UTF-8?q?=20d'appel?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run v18 :3/5 sur la feuille de réponse — les axes de la coupe et le M5
+redondant ont filé : rien n'obligeait le modèle à traiter CHAQUE point de
+controle_visuel (il a demandé les axes à analyze_view puis ne les a pas
+rapportés) et la redondance d'appels n'était pas dans la checklist.
+
+- prompt COMPLETENESS GATE : avant de finir, chaque item controle_visuel doit
+  être traité (présent/manquant), + manquantes + surcotation + manques visuels
+  (Ø, longueurs, axes, redondances) ; si avertissement partiel, le dire en
+  première ligne et s'appuyer sur les vues.
+- controle_visuel += « aucune redondance d'appel (M5 répété sans info
+  nouvelle) » — pousse à voir le M5 de droite.
+- tampon audit-v19.
+
+pytest106/106, TC0, npm212/0.
+---
+ sidecar/sw_agent/tools/audit.py     | 5 ++++-
+ sidecar/tests/test_audit_drawing.py | 3 ++-
+ src/main/llm/prompts.ts             | 1 +
+ 3 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index f264933..ae5a124 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -47,6 +47,9 @@ _CONTROLE_VISUEL = [
+     "norme de tolérance (ISO5457)",
+     "hachures = coupe uniquement, jamais moletage (ISO128 — cf read_guidance "
+     "\"normes\", section moletage ISO13444)",
++    "aucune redondance d'appel : même filetage/cote répétée sans information "
++    "nouvelle (ex. M5 rappelé2 ou3 fois sans profondeur ajoutée) = surcotation "
++    "(ISO129-1 §1)",
+ ]
+ 
+ _EPS_M = 1e-5          #0,01 mm : tolérance de recouvrement des chaînes
+@@ -761,7 +764,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v18"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v19"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_audit_drawing.py b/sidecar/tests/test_audit_drawing.py
+index 88a6968..4d3cff2 100644
+--- a/sidecar/tests/test_audit_drawing.py
++++ b/sidecar/tests/test_audit_drawing.py
+@@ -189,9 +189,10 @@ def test_controle_visuel_present():
+     """v14 : chaque audit porte la checklist (axes, taraudages, cartouche, moletage)."""
+     r = analyze([], [])
+     cv = r.get("controle_visuel") or []
+-    assert len(cv) >= 4
++    assert len(cv) >= 5
+     joined = " ".join(cv)
+     assert "axe" in joined
+     assert "taraudage" in joined
+     assert "moletage" in joined
++    assert "redondance" in joined
+     assert "read_guidance" in r["reserve"]
+diff --git a/src/main/llm/prompts.ts b/src/main/llm/prompts.ts
+index 5719cf6..2d0b48f 100644
+--- a/src/main/llm/prompts.ts
++++ b/src/main/llm/prompts.ts
+@@ -143,6 +143,7 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply
+ **Audit reports — workshop format**
+ - Write the report FOR THE PERSON WHO WILL MANUFACTURE the part (turning, milling, drilling/tapping, bending, laser/waterjet cutting) — not for a standards examiner.
+ - Structure, nothing else: (1) one line « Prêt à fabriquer ? OUI/NON »; (2) a prioritized checklist « Ce qui MANQUE » — one item per line: the missing thing, where (view/feature), which operation it blocks, tagged [BLOQUANT] or [secondaire]; (3) stop after the checklist.
++- COMPLETENESS GATE: before ending, you MUST have explicitly addressed EVERY item of the tool's controle_visuel list (say « présent » or « manquant » for each — an unchecked item is a failed audit), every entry of manquantes and surcotation, plus what you see missing visually (Ø, overall lengths, axis lines, redundant callouts). If the audit data was partial (avertissement present), say so on the first line and base the checklist on the views.
+ - The substance = the tool's manquantes + controle_visuel fields plus what you actually see in the views (axis lines, thread depths, cartouche).
+ - STAY ON THE DRAWING: when the user asks to audit a plan, work only with audit_drawing and analyze_view on the sheet. Do NOT open, list or analyze the 3D part yourself — the tool already compares the plan against its model internally; your eyes belong on the plan.
+ - BEFORE writing the report, call read_guidance('normes') once — it is the authority on hatching vs knurling, thread depths and dimensioning completeness; never judge those from the screenshot alone.
+-- 
+2.39.5
+

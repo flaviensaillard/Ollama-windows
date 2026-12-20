@@ -1,0 +1,105 @@
+From e3b0a0a8f45e2a26193dd43d4dd6df1b574cca1f Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 20:05:37 +0000
+Subject: [PATCH] =?UTF-8?q?Fix=20Gemini3+=20:=20conserver=20et=20r=C3=A9ex?=
+ =?UTF-8?q?p=C3=A9dier=20thought=5Fsignature=20des=20tool=5Fcalls?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+L'API OpenAI-compat de Google renvoie la signature dans
+extra_content.google.thought_signature et exige qu'elle soit réexpédie sur le
+tour suivant (sinon 400 'Function call is missing a thought_signature').
+Capture à la lecture (stream + non-stream) et renvoi sur l'assistant
+tool_calls ; les autres providers ne voient jamais ce champ.
+---
+ src/main/llm/openai.ts   | 19 +++++++++++++++++--
+ src/shared/types.ts      |  5 +++++
+ vendor/python/README.txt |  1 +
+ 3 files changed, 23 insertions(+), 2 deletions(-)
+ create mode 100644 vendor/python/README.txt
+
+diff --git a/src/main/llm/openai.ts b/src/main/llm/openai.ts
+index f7f7ea6..00e8aae 100644
+--- a/src/main/llm/openai.ts
++++ b/src/main/llm/openai.ts
+@@ -53,6 +53,8 @@ interface PartialCall {
+   name?: string;
+   args: string;
+   announced?: boolean;
++  /** Gemini3+ : thought_signature capturée du flux (extra_content.google). */
++  sig?: string;
+ }
+ 
+ export class OpenAIAdapter extends BaseLLMAdapter {
+@@ -322,6 +324,11 @@ export class OpenAIAdapter extends BaseLLMAdapter {
+             id: tc.id ?? tc.name,
+             type: 'function',
+             function: { name: tc.name, arguments: JSON.stringify(tc.parameters ?? {}) },
++            // Gemini3+ : réexpédier la thought_signature reçue (sinon 400 sur le
++            // tour suivant). Champ absent des autres providers → jamais ajouté.
++            ...(tc.thoughtSignature
++              ? { extra_content: { google: { thought_signature: tc.thoughtSignature } } }
++              : {}),
+           })),
+           ...this.reasoningHistory(m),
+         });
+@@ -419,7 +426,11 @@ export class OpenAIAdapter extends BaseLLMAdapter {
+       const toolCalls: ToolCall[] = rawCalls.map((c: any) => {
+         let params: Record<string, any> = {};
+         try { params = JSON.parse(c.function?.arguments || '{}'); } catch { params = {}; }
+-        return { id: c.id, name: c.function?.name, parameters: params };
++        const sig = c.extra_content?.google?.thought_signature ?? c.thought_signature;
++        return {
++          id: c.id, name: c.function?.name, parameters: params,
++          thoughtSignature: typeof sig === 'string' && sig ? sig : undefined,
++        };
+       });
+ 
+       return {
+@@ -516,6 +527,10 @@ export class OpenAIAdapter extends BaseLLMAdapter {
+           if (tc.id) cur.id = tc.id;
+           if (tc.function?.name) cur.name = (cur.name ?? '') + tc.function.name;
+           if (tc.function?.arguments) cur.args += tc.function.arguments;
++          // Gemini3+ : la thought_signature peut arriver dans un chunk séparé
++          // (après le nom/les arguments) — on la conserve telle quelle.
++          const sig = tc.extra_content?.google?.thought_signature ?? tc.thought_signature;
++          if (typeof sig === 'string' && sig) cur.sig = sig;
+           partial.set(idx, cur);
+           // Announce as soon as the name is known so the UI can show the pending call
+           if (cur.name && !cur.announced) {
+@@ -537,7 +552,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
+         .map(([, c]) => {
+           let params: Record<string, any> = {};
+           try { params = JSON.parse(c.args || '{}'); } catch { params = {}; }
+-          return { id: c.id, name: c.name!, parameters: params };
++          return { id: c.id, name: c.name!, parameters: params, thoughtSignature: c.sig };
+         });
+ 
+       yield {
+diff --git a/src/shared/types.ts b/src/shared/types.ts
+index 3a031c5..f89bd6b 100644
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -66,6 +66,11 @@ export interface ToolCall {
+   /** P130: wall-clock duration of the sidecar call (set when the call resolves). The UI
+    *  ToolCallCard and the session exporter both surface it. */
+   durationMs?: number;
++  /** Gemini3+ (API OpenAI-compat de Google) : signature renvoyée dans
++   *  extra_content.google.thought_signature sur chaque functionCall. Elle DOIT être
++   *  réexpédie telle quelle au tour suivant, sinon 400 « missing thought_signature ».
++   *  Les autres providers ne renvoient jamais ce champ → jamais ajouté chez eux. */
++  thoughtSignature?: string;
+ }
+ 
+ export interface ChatMessage {
+diff --git a/vendor/python/README.txt b/vendor/python/README.txt
+new file mode 100644
+index 0000000..ed1c506
+--- /dev/null
++++ b/vendor/python/README.txt
+@@ -0,0 +1 @@
++placeholder - runtime Python non embarqué (build Linux) - voir README
+-- 
+2.39.5
+

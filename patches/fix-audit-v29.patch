@@ -1,0 +1,289 @@
+From 029710f7ae1979452d39fe00cadacc974627e87b Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 12:08:10 +0000
+Subject: [PATCH] =?UTF-8?q?feat(audit):=20v29=20=E2=80=94=20enrichissement?=
+ =?UTF-8?q?=20VBScript=20(cscript)=20:=20props=20du=20plan,=20notes,=20tex?=
+ =?UTF-8?q?tes=20cotes,=20annotations?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run v28 : bannière matière respectée ✓ (« à confirmer manuellement »),
+traitement vide = normal ✓, croisillons = plastique ✓ — mais GetNames révèle
+que la PIÈCE n'a AUCUNE propriété matière (11 props Misumi/Client/…) : le
+cartouche est alimenté par les props du .SLDDRW (non balayées), et GetNotes
+→ tuple vide (les textes vivent ailleurs).
+
+v29 : _vbs_enrich — un VBScript (lecture seule) exécuté via cscript = le
+mêmes environnement que la macro utilisateur qui lit ces objets :
+- PROP|nom|valeur : propriétés custom du document ACTIF (cartouche)
+- NOTE|vue|texte : notes vues + annotations (doc + vues, GetTypeName2)
+- DDTEXT|vue|texte : textes affichés des cotes (M5x0,8 ?)
+- résumé (« VBS ok: N props, N notes… ») dans erreurs_detail — un échec
+  cscript reste un détail, jamais un crash.
+Priorité matière : pièce → props du plan (VBS) → bannière.
+Appel placé APRÈS ref_diag / AVANT analyze (textes → redondance).
+
+Gates : pytest123/123, TC0, npm213/0.
+---
+ sidecar/sw_agent/tools/audit.py | 207 +++++++++++++++++++++++++++++++-
+ 1 file changed, 204 insertions(+), 3 deletions(-)
+
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index b37fd09..1a3b524 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -626,6 +626,195 @@ def _params_from_equations(model) -> list[dict]:
+     return out
+ 
+ 
++_VBS_DIAG = r"""
++Option Explicit
++Dim sw, m, fso, out, path
++path = "{path}"
++Set sw = GetObject(, "SldWorks.Application")
++Set m = sw.ActiveDoc
++Set fso = CreateObject("Scripting.FileSystemObject")
++Set out = fso.CreateTextFile(path, True)
++If m Is Nothing Then
++  out.WriteLine "ERR|no active doc"
++  out.Close
++  WScript.Quit 0
++End If
++On Error Resume Next
++' --- propriétés custom du document (cartouche = props du .slddrw) ---
++Dim cpm, names, i, nm, raw, res
++Err.Clear
++Set cpm = m.Extension.CustomPropertyManager("")
++names = cpm.GetNames
++If Err.Number = 0 Then
++  If Not IsEmpty(names) Then
++    For i = LBound(names) To UBound(names)
++      Err.Clear
++      nm = names(i)
++      res = ""
++      cpm.Get3 nm, False, raw, res
++      If Err.Number = 0 Then
++        out.WriteLine "PROP|" & nm & "|" & res
++      Else
++        out.WriteLine "PROP|" & nm & "|"
++      End If
++      Err.Clear
++    Next
++  End If
++End If
++Err.Clear
++' --- annotations du document ---
++Call WalkAnns(m, "(doc)", out)
++' --- vues : notes, annotations, textes de cotes ---
++Dim sheets, r, c, v
++Err.Clear
++sheets = m.GetViews
++If Err.Number = 0 Then
++  For r = LBound(sheets, 1) To UBound(sheets, 1)
++    For c = LBound(sheets, 2) To UBound(sheets, 2)
++      Set v = sheets(r, c)
++      If Not v Is Nothing Then
++        Call WalkView(v, out)
++      End If
++    Next
++  Next
++End If
++out.WriteLine "END|ok"
++out.Close
++Sub WalkView(v, out)
++  Dim vname, notes, j, nt, dds, k, dd, txt
++  Err.Clear
++  vname = v.Name
++  Err.Clear
++  notes = v.GetNotes
++  If Err.Number = 0 Then
++    If Not IsEmpty(notes) Then
++      For j = LBound(notes) To UBound(notes)
++        Set nt = notes(j)
++        If Not nt Is Nothing Then
++          Err.Clear
++          txt = nt.GetText
++          If Err.Number = 0 Then
++            If Len(Trim(txt)) > 0 Then out.WriteLine "NOTE|" & vname & "|" & txt
++          End If
++          Err.Clear
++        End If
++      Next
++    End If
++  End If
++  Err.Clear
++  Call WalkAnns(v, vname, out)
++  Err.Clear
++  dds = v.GetDisplayDimensions
++  If Err.Number = 0 Then
++    If Not IsEmpty(dds) Then
++      For k = LBound(dds) To UBound(dds)
++        Set dd = dds(k)
++        If Not dd Is Nothing Then
++          Err.Clear
++          txt = dd.GetText
++          If Err.Number = 0 Then
++            If Len(Trim(txt)) > 0 Then out.WriteLine "DDTEXT|" & vname & "|" & txt
++          End If
++          Err.Clear
++        End If
++      Next
++    End If
++  End If
++  Err.Clear
++End Sub
++Sub WalkAnns(host, hname, out)
++  Dim ann, spec, txt, tn
++  Err.Clear
++  Set ann = host.GetFirstAnnotation2
++  If Err.Number <> 0 Then
++    Err.Clear
++    Set ann = host.GetFirstAnnotation
++  End If
++  Err.Clear
++  Do While Not ann Is Nothing
++    Err.Clear
++    tn = ""
++    tn = ann.GetTypeName2
++    If Err.Number <> 0 Then tn = CStr(ann.GetType)
++    Err.Clear
++    Set spec = ann.GetSpecificAnnotation
++    Err.Clear
++    txt = ""
++    txt = spec.GetText
++    If Err.Number = 0 Then
++      If Len(Trim(txt)) > 0 Then out.WriteLine "NOTE|" & hname & "|" & txt
++    End If
++    Err.Clear
++    out.WriteLine "ANN|" & hname & "|" & tn
++    Set ann = ann.GetNext2
++    If Err.Number <> 0 Then Exit Do
++    Err.Clear
++  Loop
++  Err.Clear
++End Sub
++"""
++
++
++def _vbs_enrich(plan_texts: list[str], ref_diag: dict) -> str:
++    """v29 : extraction par VBScript via cscript (l'environnement de la macro
++    utilisateur — là où l'API COM python rend None). Lecture seule : propriétés
++    du document actif, notes, textes de cotes, types d'annotations.
++    Retourne un résumé diagnostic (toujours, même en échec)."""
++    import subprocess
++    import tempfile
++    try:
++        d = tempfile.mkdtemp(prefix="swdiag_")
++        vbs = os.path.join(d, "diag.vbs")
++        out = os.path.join(d, "out.txt")
++        with open(vbs, "w", encoding="utf-8") as fh:
++            fh.write(_VBS_DIAG.replace("{path}", out.replace("\\", "\\\\")))
++        proc = subprocess.run(
++            ["cscript", "//NoLogo", "//B", vbs],
++            capture_output=True, timeout=20,
++        )
++        if not os.path.exists(out):
++            err = (proc.stderr or b"")[:200].decode("cp1252", "replace")
++            return f"VBS: pas de sortie ({err or 'code ' + str(proc.returncode)})"
++        lines = open(out, encoding="cp1252", errors="replace").read().splitlines()
++        n_note = n_prop = n_ann = n_dd = 0
++        mat_here = None
++        for ln in lines:
++            parts = ln.split("|", 2)
++            if len(parts) < 2:
++                continue
++            kind = parts[0]
++            if kind == "PROP" and len(parts) == 3:
++                n_prop += 1
++                nm, val = parts[1], parts[2].strip()
++                if val and not val.startswith("<") and "@" not in val:
++                    ref_diag.setdefault("props_plan", {})[nm] = val
++                    if (not mat_here and re.search(r"mat.r|material", nm, re.I)
++                            and "@" not in val and not val.startswith("<")):
++                        mat_here = val
++            elif kind == "NOTE" and len(parts) == 3:
++                n_note += 1
++                item = f"[{parts[1]}] {parts[2]}"
++                if item not in plan_texts and len(plan_texts) < 80:
++                    plan_texts.append(item)
++            elif kind == "DDTEXT" and len(parts) == 3:
++                n_dd += 1
++                item = f"[{parts[1]}] {parts[2]}"
++                if item not in plan_texts and len(plan_texts) < 80:
++                    plan_texts.append(item)
++            elif kind == "ANN" and len(parts) == 3:
++                n_ann += 1
++            elif kind == "ERR":
++                return f"VBS: {parts[1]}"
++        if mat_here:
++            ref_diag["matiere_plan"] = mat_here
++        return (f"VBS ok: {n_prop} props, {n_note} notes, {n_dd} textes cote, "
++                f"{n_ann} annotations")
++    except subprocess.TimeoutExpired:
++        return "VBS: timeout20s"
++    except Exception as e:  # noqa: BLE001
++        return f"VBS: {e}"
++
++
+ def _matiere_from_model(ref) -> tuple[str | None, str]:
+     """v26 : matière STRUCTURELLE depuis la pièce référencée (champ image lu
+     « vide » à tort). Retourne (valeur, diagnostic) — le diagnostic est exposé
+@@ -884,7 +1073,6 @@ def audit_drawing(ctx: Context, path: str = ""):
+                 walk_doc_err = "traverse document ok mais0 note (GetFirstAnnotation2 → None)"
+         except Exception as e:  # noqa: BLE001
+             walk_doc_err = str(e)
+-
+         # modèle référencé (pour les cotes manquantes) — analyse UNIQUEMENT si pièce
+         ref_model = None
+         ref_path = None
+@@ -1006,6 +1194,14 @@ def audit_drawing(ctx: Context, path: str = ""):
+                             "dims": params,
+                         }]
+ 
++        # v29 : enrichissement VBScript (cscript = environnement macro) —
++        # props du .slddrw (cartouche), notes, textes de cotes, annotations.
++        # APRÈS ref_diag (initialisé ci-dessus) et AVANT analyze (les textes
++        # alimentent la redondance d'appels).
++        vbs_summary = _vbs_enrich(plan_texts, ref_diag)
++        if vbs_summary and ref_diag.get("matiere_plan") and not report_matiere:
++            report_matiere = str(ref_diag["matiere_plan"])
++
+         report = analyze(dims, features, model_kind=model_kind)
+         if not report_matiere:
+             # v26 : repli — matière lisible dans les notes du plan (cartouche)
+@@ -1014,9 +1210,12 @@ def audit_drawing(ctx: Context, path: str = ""):
+                 report_matiere = mat_txt
+                 if isinstance(ref_diag, dict):
+                     ref_diag["matiere"] = f"{mat_txt} (lu dans les textes du plan)"
++        if not report_matiere and isinstance(ref_diag, dict) and ref_diag.get("matiere_plan"):
++            report_matiere = str(ref_diag["matiere_plan"])
+         if report_matiere:
+             report["infos"]["matiere_modele"] = report_matiere
+-        elif isinstance(ref_diag, dict) and ref_diag.get("matiere"):
++        elif isinstance(ref_diag, dict) and (ref_diag.get("matiere")
++                                             or ref_diag.get("props_plan")):
+             # v28 : bannière auto-portante — le modèle doit voir la consigne
+             # DANS le JSON (run v27 : il a ignoré la règle de prompt).
+             report["infos"]["matiere_consigne"] = (
+@@ -1025,6 +1224,8 @@ def audit_drawing(ctx: Context, path: str = ""):
+                 "« non renseignée »."
+             )
+         det = report.setdefault("erreurs_detail", [])
++        if vbs_summary and len(det) < 6:
++            det.append(vbs_summary)
+         if walk_doc_err and len(det) < 6:
+             det.append(f"traverse annotations (document) : {walk_doc_err}")
+         if ann_view_errs and len(det) < 6:
+@@ -1071,7 +1272,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v28"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v29"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+-- 
+2.39.5
+

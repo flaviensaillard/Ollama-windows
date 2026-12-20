@@ -1,0 +1,308 @@
+From 9aef8b1a40f668802e7b808615dea9d6a98cefc5 Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 10:36:42 +0000
+Subject: [PATCH] =?UTF-8?q?feat(audit):=20v25=20=E2=80=94=20mati=C3=A8re?=
+ =?UTF-8?q?=20structurelle,=20redondance=20d'appels,=20notes=20cartouche,?=
+ =?UTF-8?q?=20discipline=20MANQUE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+5 retours utilisateur → actions concrètes :
+1. Matière déclarée vide à tort → _matiere_from_model : propriété Material de la
+   pièce référencée (+ repli CustomPropertyManager) → infos.matiere_modele ;
+   consigne STRUCTURAL OVERRIDES : écrire « Matière : X », jamais « vide ».
+2. M5x0,8 coté sur2 vues non signalé → notes avec provenance « [vue] texte »
+   (dé-doublonnage par vue) + _redondance_appels → surcotation
+   type=redondance_appel (règle : déclarer [secondaire]).
+3. Plans en premier angle (atelier) → bible §3 + consigne : jamais signaler
+   la disposition en anomalie.
+4. « Manquant » listé alors que présent → règle MANQUE discipline (preuve
+   positive d'absence exigée).
+5. Rapports différents → cartouche désormais lu STRUCTURELLEMENT (traverse
+   annotations au niveau document = format de feuille, invisible avant) +
+   checklist axes : « non vérifié » si capture trop petite.
+
+Gates : pytest120/120, TC0, npm213/0. PDF de référence (M-260061-4 pièce33-3)
+versionné dans reference-plans/ du dépôt racine.
+---
+ sidecar/guidance/normes-dessin.md      |   2 +
+ sidecar/sw_agent/tools/audit.py        | 110 ++++++++++++++++++++++---
+ sidecar/tests/test_collect_dims_v14.py |  37 +++++++++
+ src/main/llm/prompts.ts                |   7 +-
+ 4 files changed, 143 insertions(+), 13 deletions(-)
+
+diff --git a/sidecar/guidance/normes-dessin.md b/sidecar/guidance/normes-dessin.md
+index 8567ba7..abbe36b 100644
+--- a/sidecar/guidance/normes-dessin.md
++++ b/sidecar/guidance/normes-dessin.md
+@@ -57,6 +57,8 @@ appelé par une désignation — il n'est jamais déduit des hachures.
+   **troisième angle** — le **symbole de projection** dans le cartouche indique
+   le système AVANT toute lecture de disposition des vues.
+ - Europe = premier angle historiquement ; lire le symbole, jamais supposer.
++- **Règle atelier** : les plans de cet atelier sont en **premier angle** (européen)
++  sauf symbole contraire explicite — ne jamais traiter la disposition en anomalie.
+ - L'échelle du plan (ex. 2:1) s'applique au dessin, pas à la pièce.
+ 
+ ---
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 033311e..e87a00b 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -15,6 +15,7 @@ from __future__ import annotations
+ 
+ import itertools
+ import os
++import re
+ from collections import Counter
+ 
+ from sw_agent import typeinfo
+@@ -235,7 +236,8 @@ def analyze(dims: list[dict], features: list[dict], model_kind: str = "part") ->
+ # --------------------------------------------------------------------------- #
+ 
+ def _collect_via_annotations(view, vname: str, dims: list[dict],
+-                             plan_texts: list[str], want_notes: bool = True) -> None:
++                             plan_texts: list[str], want_notes: bool = True,
++                             want_dims: bool = True) -> None:
+     """Repli v16 : certaines vues (PyIDispatch nu) n'exposent ni GetDisplayDimensions
+     ni GetNotes — on traverse les annotations (GetFirstAnnotation2 / GetNext2), la
+     même API que la macro utilisateur qui fonctionne sur ces objets. Lève si la
+@@ -254,7 +256,20 @@ def _collect_via_annotations(view, vname: str, dims: list[dict],
+             if spec is None:
+                 ann = sw_get(ann, "GetNext2")
+                 continue
+-            if atype in (1, -1):   # 1 = swAnnotationType_Dimension
++            # v25 : notes sur TOUS les types (le gate atype==2 ratait des notes ;
++            # le préfixe [vue] garde la provenance → détection de redondance
++            # « même appel sur deux vues » possible).
++            if want_notes and len(plan_texts) < 80:
++                try:
++                    typeinfo.flag_methods(spec, "INote")
++                    tx = str(sw_get(spec, "GetText") or "")
++                    if tx.strip():
++                        item = f"[{vname}] {tx}"
++                        if item not in plan_texts:
++                            plan_texts.append(item)
++                except Exception:  # noqa: BLE001 — pas une note
++                    pass
++            if want_dims and atype in (1, -1):   # 1 = swAnnotationType_Dimension
+                 typeinfo.flag_methods(spec, "IDisplayDimension")
+                 try:
+                     dim = sw_get(spec, "GetDimension2", 0) or sw_get(spec, "GetDimension")
+@@ -281,14 +296,6 @@ def _collect_via_annotations(view, vname: str, dims: list[dict],
+                             pos = None
+                         dims.append({"name": name, "view": vname, "value_m": value,
+                                      "pos": pos, "reference": reference})
+-            if want_notes and atype in (2, -1) and len(plan_texts) < 80:
+-                typeinfo.flag_methods(spec, "INote")
+-                try:
+-                    tx = str(sw_get(spec, "GetText") or "")
+-                    if tx.strip() and tx not in plan_texts:
+-                        plan_texts.append(tx)
+-                except Exception:  # noqa: BLE001
+-                    pass
+         except Exception:  # noqa: BLE001 — annotation illisible : on enchaîne
+             pass
+         try:
+@@ -348,7 +355,9 @@ def _scan_views(sheets, dims: list[dict], plan_texts: list[str]) -> tuple[int, i
+                         typeinfo.flag_methods(nt, "INote")
+                         tx = str(sw_get(nt, "GetText") or "")
+                         if tx.strip():
+-                            plan_texts.append(tx)
++                            item = f"[{vname}] {tx}"
++                            if item not in plan_texts:
++                                plan_texts.append(item)
+                     notes_collected = True
+                 except Exception:  # noqa: BLE001
+                     pass
+@@ -584,6 +593,68 @@ def _params_from_equations(model) -> list[dict]:
+     return out
+ 
+ 
++def _matiere_from_model(ref) -> str | None:
++    """v25 : matière STRUCTURELLE depuis la pièce référencée — le champ image du
++    cartouche était lu « vide » à tort (flash-lite) alors que le plan porte POM C."""
++    if ref is None:
++        return None
++    try:
++        v = sw_get(ref, "Material")
++        if isinstance(v, str) and v.strip() and not v.strip().startswith("<"):
++            return v.strip()
++    except Exception:  # noqa: BLE001
++        pass
++    try:
++        ext = sw_get(ref, "Extension")
++        cpm = sw_get(ext, "CustomPropertyManager", "") if ext is not None else None
++        if cpm is not None:
++            for nm in ("Material", "Matière", "Matiere"):
++                try:
++                    r = cpm.Get3(nm, False, "", "")
++                    if isinstance(r, tuple):
++                        vals = [x for x in r if isinstance(x, str) and x.strip()
++                                and not x.strip().startswith("<")]
++                        if vals:
++                            return vals[0].strip()
++                    elif isinstance(r, str) and r.strip():
++                        return r.strip()
++                except Exception:  # noqa: BLE001
++                    continue
++    except Exception:  # noqa: BLE001
++        pass
++    return None
++
++
++_THREAD_RE = re.compile(r"M\s?\d+(?:[.,]\d+)?(?:\s?[x×*]\s?\d+(?:[.,]\d+)?)?", re.I)
++
++
++def _redondance_appels(plan_texts: list[str]) -> list[dict]:
++    """v25 : même appel de filetage (ex. M5x0,8) noté sur ≥2 vues distinctes =
++    surcotation (ISO129-1 §1 : une seule cote par taille fonctionnelle).
++    plan_texts = entrées « [vue] texte » (provenance préservée v25)."""
++    seen: dict[str, set[str]] = {}
++    for item in plan_texts:
++        if "] " not in item:
++            continue
++        view, _, tx = item.partition("] ")
++        view = view.lstrip("[")
++        for m in _THREAD_RE.findall(tx):
++            key = m.replace(",", ".").replace("×", "x").replace("*", "x")
++            key = re.sub(r"\s+", "", key).lower()
++            seen.setdefault(key, set()).add(view)
++    out: list[dict] = []
++    for key, vues in sorted(seen.items()):
++        if len(vues) >= 2:
++            out.append({
++                "type": "redondance_appel",
++                "cote": key.upper(),
++                "vues": sorted(vues),
++                "explication": (f"appel « {key.upper()} » répété sur {len(vues)} vues — "
++                                "surcotation : une seule occurrence pilote (ISO129-1 §1)"),
++            })
++    return out
++
++
+ def _collect_features(model) -> tuple[list[dict], int, dict]:
+     """Features du modèle + leurs cotes (FullName) — pur COM, erreurs comptées.
+     v21 : stats dd = combien de features ont rendu GetFirstDisplayDimension."""
+@@ -718,10 +789,18 @@ def audit_drawing(ctx: Context, path: str = ""):
+             raise SWError("le document cible n'est pas un plan (.slddrw)")
+         typeinfo.flag_methods(model, "IDrawingDoc")
+         dims, n_views, dim_errors, dim_details, plan_texts, source_vues = _collect_dims(model)
++        # v25 : notes au niveau DOCUMENT — le cartouche vit dans le format de
++        # feuille (hors vues) : la traverse par vue ne le voyait jamais.
++        try:
++            _collect_via_annotations(model, "(feuille)", dims, plan_texts,
++                                     want_notes=True, want_dims=False)
++        except Exception:  # noqa: BLE001
++            pass
+ 
+         # modèle référencé (pour les cotes manquantes) — analyse UNIQUEMENT si pièce
+         ref_model = None
+         ref_path = None
++        report_matiere: str | None = None
+         views = sw_get(model, "GetViews") or ()
+         for sheet in views:
+             if sheet is None:
+@@ -820,6 +899,9 @@ def audit_drawing(ctx: Context, path: str = ""):
+             model_kind = {1: "part", 2: "assembly"}.get(mtype, "unknown")
+             feat_stats: dict = {}
+             if model_kind == "part":
++                mat = _matiere_from_model(ref_model)
++                if mat:
++                    report_matiere = mat
+                 features, feat_errors, feat_stats = _collect_features(ref_model)
+                 # v21 : zéro cote affichée sur153 features → repli EquationMgr
+                 if features and not any(f.get("dims") for f in features):
+@@ -833,6 +915,10 @@ def audit_drawing(ctx: Context, path: str = ""):
+                         }]
+ 
+         report = analyze(dims, features, model_kind=model_kind)
++        if report_matiere:
++            report["infos"]["matiere_modele"] = report_matiere
++        for red in _redondance_appels(plan_texts):
++            report["surcotation"].append(red)
+         report["drawing"] = path or str(sw_get(model, "GetPathName") or "(non enregistré)")
+         report["vues"] = n_views
+         report["erreurs_extraction"] = dim_errors + feat_errors
+@@ -872,7 +958,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+         avis = conseil_croquis(report["infos"], editing)
+         if avis:
+             report["avertissement"] = avis
+-        report["build"] = "audit-v24"   # tampon : prouve quelle version a réellement tourné
++        report["build"] = "audit-v25"   # tampon : prouve quelle version a réellement tourné
+         return report
+     finally:
+         if opened_by_us:
+diff --git a/sidecar/tests/test_collect_dims_v14.py b/sidecar/tests/test_collect_dims_v14.py
+index 5c3556e..8a3a27e 100644
+--- a/sidecar/tests/test_collect_dims_v14.py
++++ b/sidecar/tests/test_collect_dims_v14.py
+@@ -279,3 +279,40 @@ def test_bible_matieres():
+     assert "croisillons (double45°) = motif" in txt
+     assert "champ **vide n'est jamais une anomalie**" in txt
+     assert "Zingage" in txt and "POM" in txt
++
++
++# ---------- v25 : matière structurelle + redondance d'appels ----------
++def test_matiere_from_model_propriete():
++    ref = type("M", (), {"Material": "POM C"})()
++    assert A._matiere_from_model(ref) == "POM C"
++
++
++def test_matiere_from_model_absente():
++    class M:
++        pass
++    assert A._matiere_from_model(M()) is None
++    assert A._matiere_from_model(None) is None
++
++
++def test_redondance_appels_deux_vues():
++    texts = [
++        "[Vue de mise en plan2] M5x0.8",
++        "[Vue en coupe A-A] M5x0.8",
++        "[Vue de mise en plan4] Ø5.5",
++    ]
++    reds = A._redondance_appels(texts)
++    assert len(reds) == 1
++    assert reds[0]["type"] == "redondance_appel"
++    assert reds[0]["cote"] == "M5X0.8"
++    assert len(reds[0]["vues"]) == 2
++
++
++def test_redondance_appels_une_vue_seule():
++    texts = ["[Vue1] M5x0.8", "[Vue1] M5x0.8"]
++    assert A._redondance_appels(texts) == []
++
++
++def test_redondance_virgule_et_multiplication_equivalentes():
++    texts = ["[Vue1] M5×0,8", "[Vue2] M5x0.8"]
++    reds = A._redondance_appels(texts)
++    assert len(reds) == 1 and reds[0]["cote"] == "M5X0.8"
+diff --git a/src/main/llm/prompts.ts b/src/main/llm/prompts.ts
+index 243caa2..b0047fe 100644
+--- a/src/main/llm/prompts.ts
++++ b/src/main/llm/prompts.ts
+@@ -18,7 +18,7 @@
+  */
+ export const ANALYZE_CHECKLIST = `
+ CHECKLIST OBLIGATOIRE — pour CHAQUE point donne un verdict « présent » ou « manquant » :
+-1. Traits d'axe/centre sur tous cylindres, trous et filetages — manquant : [BLOQUANT]
++1. Traits d'axe/centre sur tous cylindres, trous et filetages — vérifie CHAQUE vue ; si la capture est trop petite pour trancher → « non vérifié » ; manquant (vu) : [BLOQUANT]
+ 2. Profondeur cotée pour CHAQUE taraudage — manquante : [BLOQUANT]
+ 3. Cartouche : matière lisible (ne déclare un champ vide que si tu le lis BLANC), unités/échelle/norme — matière absente : [BLOQUANT] ; traitement/finition VIDES = normal, JAMAIS un finding ; traitement incompatible avec la matière (ex. trempe ou zincage sur POM) : [BLOQUANT] (cf guidance « normes » §12)
+ 4. Longueur totale et Ø extérieur cotés — absents : [BLOQUANT]
+@@ -164,6 +164,11 @@ When reading, auditing or annotating a technical drawing (.slddrw / PDF), apply
+ - Cartouche: treatment/finishing EMPTY fields are NORMAL (many parts ship as-machined) — never a finding; only an INCOMPATIBLE treatment for the material (e.g. hardening or zinc plating on POM) is [BLOQUANT]. Hatching pattern depends on the material: CRICSSCROSS on plastics (POM/PA/PEEK) is CORRECT — never flag it as an anomaly on a plastic part (read_guidance('normes') §12).
+ - STAY ON THE DRAWING: when the user asks to audit a plan, work only with audit_drawing and analyze_view on the sheet. Do NOT open, list or analyze the 3D part yourself — the tool already compares the plan against its model internally; your eyes belong on the plan.
+ - Hatching motif follows the MATERIAL (read_guidance('normes') §12): crisscross on plastics (POM/PA/PEEK) is correct — do not report it as an anomaly; only report a motif that contradicts the stated material. NEVER write that the drawing shows moletage unless an explicit knurling designation exists on it.
++- STRUCTURAL OVERRIDES — trust these over the image (audit_drawing.infos/surcotation):
++  - infos.matiere_modele present → write « Matière : <valeur> » in the report and NEVER claim the material field is empty (the image read is unreliable; the model file is the truth).
++  - surcotation entry type=redondance_appel (same thread callout on several views) → you MUST report it as surcotation [secondaire] — do not miss it.
++- MANQUE discipline: list an item ONLY with positive evidence it is absent (structural data, or clearly unseen in the capture). Items that are PRESENT must never appear under MANQUE.
++- Projection: this workshop's drawings are FIRST-angle (European) unless an explicit projection symbol says otherwise — never flag the view layout as an anomaly.
+ - If NO view capture was made in this conversation (no analyze_view image), do NOT claim visual items (axes, hachures, cartouche text) as « manquant » — write « non vérifié (image requise) » for them; assert only what audit_drawing's data proves (listed dims, manquantes, modele_ref).
+ - BEFORE writing the report, call read_guidance('normes') once — it is the authority on hatching vs knurling, thread depths and dimensioning completeness; never judge those from the screenshot alone.
+ - NEVER explain a norm's content or history, never write conformity paragraphs, never offer to run further audits. A norm number may appear ONLY as a short parenthesis when it is the reason for a missing item (e.g. « profondeur de taraudage non cotée (ISO 6410-1) ») — and only norms from the bible digest above.
+-- 
+2.39.5
+

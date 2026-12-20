@@ -1,0 +1,424 @@
+From dfc37d9b4f4db3df4e1795b8d6a0c982546d0f18 Mon Sep 17 00:00:00 2001
+From: flaviensaillard <281740875+flaviensaillard@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 20:43:19 +0000
+Subject: [PATCH] batch_export : export en lot d'un dossier (STEP AP214 / PDF /
+ DXF)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Nouvel outil export.batch_export : parcourt un dossier (.sldprt/.sldasm/
+.slddrw), ouvre chaque document, exporte (auto : pièces/assos → STEP AP214,
+plans → PDF+DXF ; ou liste de formats), puis ferme — en ne fermant jamais
+un document déjà ouvert par l'utilisateur. Protocole AP214 posé en toute
+sécurité (lire/vérifier/restaurer), erreurs fichier non bloquantes,
+réutilisation des documents déjà ouverts, ordre déterministe.
+
++ tests des helpers purs (7), classification verify._SKIP, libellé i18n
+  fr/en/zh.
+---
+ sidecar/sw_agent/tools/export.py   | 282 ++++++++++++++++++++++++++++-
+ sidecar/sw_agent/verify.py         |   1 +
+ sidecar/tests/test_batch_export.py |  67 +++++++
+ src/renderer/i18n/tool-labels.ts   |   1 +
+ 4 files changed, 350 insertions(+), 1 deletion(-)
+ create mode 100644 sidecar/tests/test_batch_export.py
+
+diff --git a/sidecar/sw_agent/tools/export.py b/sidecar/sw_agent/tools/export.py
+index 90db852..bc7f4ce 100644
+--- a/sidecar/sw_agent/tools/export.py
++++ b/sidecar/sw_agent/tools/export.py
+@@ -8,8 +8,9 @@ from __future__ import annotations
+ 
+ import os
+ 
+-from sw_agent.bridge import Context, SWError
++from sw_agent.bridge import Context, SWError, sw_get
+ from sw_agent.registry import tool
++from sw_agent.tools.document import _EXT_TO_TYPE, _reset_scratch
+ 
+ # swUserPreferenceIntegerValue_e.swExportStlQuality. P77: this used to carry a "# VERIFY"
+ # note, and setting it was on the critical path — a wrong constant on some release would
+@@ -62,3 +63,282 @@ def export_file(ctx: Context, path: str):
+     if not ctx.model.SaveAs(path) or not os.path.exists(path):
+         raise SWError(f"export failed: {path}")
+     return {"exported": path}
++
++
++# ---------------------------------------------------------------------------
++# batch_export — export en lot d'un dossier : pièces/assos → STEP AP214,
++# plans → PDF et/ou DXF. Un document à la fois ; une erreur fichier
++# n'arrête pas le lot. Le heartbeat de server.py (« a long gear/batch/export
++# never trips a flat 60 s timer ») garde la requête vivante pendant tout le lot.
++# ---------------------------------------------------------------------------
++
++# swUserPreferenceIntegerValue_e.swStepAP — valeurs de réglage OFFICIELLES :
++# 203 / 214 (Aide SOLIDWORKS « File > Save As > STEP > Options »). L'entier de
++# l'énum lui-même n'est pas dans notre table typelib : on essaie d'abord les
++# constantes win32com vivantes (cache gen_py — même escalier que
++# typelib.feature_id), sinon ce candidat documenté — toujours derrière
++# lire/vérifier/restaurer pour ne JAMAIS laisser une préférence étrangère
++# modifiée si la valeur s'avérait fausse sur une version.
++_STEP_AP_CANDIDATE = 75
++_STEP_AP_VALUES = (203, 214, 242)
++
++# Formats obtenables SANS configuration par type de document.
++_AUTO_FORMATS = {
++    ".sldprt": ("step",),
++    ".sldasm": ("step",),
++    ".slddrw": ("pdf", "dxf"),
++}
++_KIND = {".sldprt": "part", ".sldasm": "assembly", ".slddrw": "drawing"}
++_FORMATS_OK = ("step", "pdf", "dxf")
++
++
++def _parse_formats(formats: str) -> list | None:
++    """None = auto (pièces/assos → step ; plans → pdf+dxf)."""
++    raw = (formats or "auto").strip().lower()
++    if raw in ("", "auto"):
++        return None
++    out: list = []
++    for tok in raw.split(","):
++        t = tok.strip()
++        if not t:
++            continue
++        if t not in _FORMATS_OK:
++            raise SWError(f"unknown format '{t}' (allowed: step, pdf, dxf — or 'auto')")
++        if t not in out:
++            out.append(t)
++    if not out:
++        raise SWError("formats is empty — use 'auto' or a comma list like 'step' / 'pdf,dxf'")
++    return out
++
++
++def _plan_files(folder: str, formats, recursive: bool):
++    """→ [(path, todo, rejected)] trié. Fonction pure : testable sans COM."""
++    if not os.path.isdir(folder):
++        raise SWError(f"folder not found: {folder}")
++    paths: list = []
++    if recursive:
++        for root, _dirs, files in os.walk(folder):
++            for fn in sorted(files):
++                paths.append(os.path.join(root, fn))
++    else:
++        for fn in sorted(os.listdir(folder)):
++            p = os.path.join(folder, fn)
++            if os.path.isfile(p):
++                paths.append(p)
++    plan = []
++    for p in paths:
++        ext = os.path.splitext(p)[1].lower()
++        allowed = _AUTO_FORMATS.get(ext)
++        if allowed is None:
++            continue
++        want = list(allowed) if formats is None else [f for f in formats if f in allowed]
++        rejected = [] if formats is None else [f for f in formats if f not in allowed]
++        plan.append((p, want, rejected))
++    return plan
++
++
++def _step_ap_pref() -> int:
++    """Enum swStepAP : constantes vivantes si le cache gen_py existe, sinon le candidat."""
++    try:
++        import win32com.client as wc
++        v = getattr(wc.constants, "swStepAP", None)
++        if isinstance(v, int):
++            return v
++    except Exception:  # noqa: BLE001
++        pass
++    return _STEP_AP_CANDIDATE
++
++
++def _ensure_step_ap214(ctx: Context):
++    """→ (pref, original, changed, note). pref=None → rien n'a été touché."""
++    pref = _step_ap_pref()
++    try:
++        cur = ctx.sw.GetUserPreferenceIntegerValue(pref)
++    except Exception as e:  # noqa: BLE001
++        return None, None, False, f"STEP protocol unreadable ({e}) — exported with the current setting"
++    if cur not in _STEP_AP_VALUES:
++        return None, None, False, (
++            f"pref {pref} reads {cur}, not a STEP protocol — exported with the current setting")
++    if cur == 214:
++        return pref, cur, False, "AP214 (already set)"
++    try:
++        ctx.sw.SetUserPreferenceIntegerValue(pref, 214)
++        if ctx.sw.GetUserPreferenceIntegerValue(pref) != 214:
++            return None, None, False, "could not switch to AP214 — exported with the current setting"
++        return pref, cur, True, "AP214 (set for this batch, original restored after)"
++    except Exception as e:  # noqa: BLE001
++        return None, None, False, f"STEP protocol not settable ({e}) — exported with the current setting"
++
++
++def _open_titles(ctx: Context) -> set:
++    """Titres (minuscules) des documents déjà ouverts — garde anti fermeture abusive."""
++    try:
++        docs = ctx.sw.GetDocuments()
++        if not docs:
++            return set()
++        out = set()
++        for d in docs:
++            if d is None:
++                continue
++            try:
++                out.add(str(sw_get(d, "GetTitle")).lower())
++            except Exception:  # noqa: BLE001
++                pass
++        return out
++    except Exception:  # noqa: BLE001
++        return set()
++
++
++def _open_for_batch(ctx: Context, path: str):
++    """→ (model, opened_by_us). Réutilise un document déjà ouvert dans la session."""
++    try:
++        m = ctx.sw.GetOpenDocumentByName(path)
++        if m is not None:
++            return m, False
++    except Exception:  # noqa: BLE001
++        pass
++    from sw_agent.verify import _byref_int
++    dt = _EXT_TO_TYPE[os.path.splitext(path)[1].lower()]
++    r = None
++    attempts: list = []
++    for make in (lambda: ctx.sw.OpenDoc6(path, dt, 1, "", _byref_int(), _byref_int()),
++                 lambda: ctx.sw.OpenDoc6(path, dt, 1, "", 0, 0)):
++        try:
++            r = make()
++        except Exception as e:  # noqa: BLE001
++            attempts.append(str(e))
++            continue
++        if r is not None:
++            break
++    model = r[0] if isinstance(r, tuple) else r
++    if model is None:
++        raise SWError("open failed" + (f" (attempts: {' | '.join(attempts)})" if attempts else ""))
++    return model, True
++
++
++def _activate(ctx: Context, title: str):
++    """SaveAs en STEP exige le document ACTIF (remarque officielle d'IModelDocExtension::SaveAs)."""
++    if not title:
++        return True, ""
++    from sw_agent.verify import _byref_int
++    ladder = (
++        lambda: ctx.sw.ActivateDoc3(title, False, 1, _byref_int()),
++        lambda: ctx.sw.ActivateDoc3(title, False, 1, 0),
++        lambda: ctx.sw.ActivateDoc2(title, False, _byref_int()),
++        lambda: ctx.sw.ActivateDoc2(title, False, 0),
++        lambda: ctx.sw.ActivateDoc(title),
++    )
++    errs: list = []
++    for make in ladder:
++        try:
++            if make() is not None:
++                return True, ""
++            errs.append("returned None")
++        except Exception as e:  # noqa: BLE001
++            errs.append(str(e))
++    return False, " | ".join(errs[-2:]) or "activation failed"
++
++
++@tool(
++    "batch_export",
++    "Batch-export every SolidWorks file of a folder: parts/assemblies → STEP (AP214), "
++    "drawings → PDF and/or DXF. One document at a time; a per-file failure never stops the batch.",
++    params={
++        "folder": {"type": "string", "desc": "Source folder containing .sldprt/.sldasm/.slddrw files (absolute path)"},
++        "formats": {"type": "string", "desc": "'auto' (parts/assemblies→step, drawings→pdf+dxf) or a comma list like 'step' / 'pdf,dxf'", "default": "auto"},
++        "output": {"type": "string", "desc": "Output folder; default = next to each source file", "default": ""},
++        "recursive": {"type": "boolean", "desc": "Also process sub-folders", "default": False},
++        "overwrite": {"type": "boolean", "desc": "Replace files that already exist (default: skip them)", "default": False},
++    },
++    category="export",
++)
++def batch_export(ctx: Context, folder: str, formats: str = "auto", output: str = "",
++                 recursive: bool = False, overwrite: bool = False):
++    folder = os.path.abspath(os.path.expanduser(folder))
++    fmt_list = _parse_formats(formats)
++    plan = _plan_files(folder, fmt_list, recursive)
++    if not plan:
++        raise SWError(
++            f"no .sldprt/.sldasm/.slddrw files in {folder}" + (" (recursive)" if recursive else ""))
++    out_root = ""
++    if output:
++        out_root = os.path.abspath(os.path.expanduser(output))
++        os.makedirs(out_root, exist_ok=True)
++
++    exported: list = []
++    skipped: list = []
++    errors: list = []
++
++    ap_pref = ap_orig = None
++    ap_changed = False
++    if any("step" in todo for _p, todo, _r in plan):
++        ap_pref, ap_orig, ap_changed, ap_note = _ensure_step_ap214(ctx)
++    else:
++        ap_note = "n/a (no STEP in this batch)"
++
++    before = _open_titles(ctx)
++    try:
++        for path, todo, rejected in plan:
++            ext = os.path.splitext(path)[1].lower()
++            if not todo:
++                skipped.append(f"{path} — {','.join(rejected)} not applicable to a {_KIND[ext]}")
++                continue
++            out_dir = out_root or os.path.dirname(path)
++            targets = []
++            for f in todo:
++                dest = os.path.join(out_dir, f"{os.path.splitext(os.path.basename(path))[0]}.{f}")
++                if os.path.exists(dest) and not overwrite:
++                    skipped.append(f"{dest} — already exists")
++                else:
++                    targets.append(dest)
++            if not targets:
++                continue
++            try:
++                model, opened = _open_for_batch(ctx, path)
++            except SWError as e:
++                errors.append(f"{path} — {e}")
++                continue
++            title = ""
++            try:
++                title = str(sw_get(model, "GetTitle"))
++            except Exception:  # noqa: BLE001
++                pass
++            try:
++                ok_act, act_err = _activate(ctx, title)
++                if not ok_act:
++                    errors.append(f"{path} — cannot activate document: {act_err}")
++                    continue
++                for dest in targets:
++                    try:
++                        ok = bool(model.SaveAs(dest))
++                        if ok and os.path.exists(dest):
++                            exported.append(dest)
++                        else:
++                            errors.append(f"{path} → {dest} — SaveAs failed")
++                    except Exception as e:  # noqa: BLE001
++                        errors.append(f"{path} → {dest} — {e}")
++            finally:
++                # Ne fermer QUE ce que NOUS avons ouvert — jamais un document
++                # déjà ouvert par l'utilisateur (snapshot des titres avant le lot).
++                if opened and title and title.lower() not in before:
++                    try:
++                        ctx.sw.CloseDoc(title)
++                    except Exception:  # noqa: BLE001
++                        pass
++    finally:
++        if ap_changed and ap_pref is not None and ap_orig is not None:
++            try:
++                ctx.sw.SetUserPreferenceIntegerValue(ap_pref, ap_orig)
++            except Exception:  # noqa: BLE001
++                pass
++        # Le document actif a changé pendant le lot : l'état « dernière pièce /
++        # last_feature » de la session ne correspond plus à rien.
++        _reset_scratch(ctx)
++
++    return {
++        "total": len(plan),
++        "exported": exported,
++        "skipped": skipped,
++        "errors": errors,
++        "step_ap214": ap_note,
++    }
+diff --git a/sidecar/sw_agent/verify.py b/sidecar/sw_agent/verify.py
+index 79df25e..1701e7b 100644
+--- a/sidecar/sw_agent/verify.py
++++ b/sidecar/sw_agent/verify.py
+@@ -55,6 +55,7 @@ _SKIP = {
+     "set_material", "set_custom_property", "add_equation", "add_drawing_note",
+     "add_drawing_view", "add_section_view", "insert_bom",
+     "insert_model_dimensions", "export_file", "export_stl",
++    "batch_export",                                   # batch: même famille qu'export_file
+     "create_drawing_of", "rename_feature", "suppress_component",
+     "unsuppress_component", "create_configuration",
+     "select_entities",
+diff --git a/sidecar/tests/test_batch_export.py b/sidecar/tests/test_batch_export.py
+new file mode 100644
+index 0000000..c21dfda
+--- /dev/null
++++ b/sidecar/tests/test_batch_export.py
+@@ -0,0 +1,67 @@
++"""batch_export — tests des helpers purs (aucun COM requis)."""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from sw_agent.bridge import SWError
++from sw_agent.tools.export import _parse_formats, _plan_files
++
++
++def test_parse_auto_is_none():
++    assert _parse_formats("auto") is None
++    assert _parse_formats("") is None
++    assert _parse_formats("  AUTO ") is None
++
++
++def test_parse_list_dedupes_and_orders():
++    assert _parse_formats("pdf,dxf,pdf") == ["pdf", "dxf"]
++    assert _parse_formats("step") == ["step"]
++
++
++def test_parse_rejects_unknown_format():
++    with pytest.raises(SWError):
++        _parse_formats("step,iges")
++
++
++def _mk(folder, *names):
++    for n in names:
++        p = os.path.join(str(folder), n)
++        os.makedirs(os.path.dirname(p), exist_ok=True)
++        with open(p, "w", encoding="utf-8") as f:
++            f.write("x")
++
++
++def test_plan_auto_by_doctype(tmp_path):
++    _mk(tmp_path, "a.sldprt", "b.slddrw", "c.txt")
++    plan = _plan_files(str(tmp_path), None, False)
++    assert [(os.path.basename(p), todo, rejected) for p, todo, rejected in plan] == [
++        ("a.sldprt", ["step"], []),
++        ("b.slddrw", ["pdf", "dxf"], []),
++    ]
++
++
++def test_plan_explicit_format_mismatch_is_rejected(tmp_path):
++    _mk(tmp_path, "a.sldprt", "b.slddrw")
++    plan = _plan_files(str(tmp_path), ["pdf"], False)
++    by_name = {os.path.basename(p): (todo, rejected) for p, todo, rejected in plan}
++    assert by_name["a.sldprt"] == ([], ["pdf"])          # une pièce ne s'exporte pas en PDF
++    assert by_name["b.slddrw"] == (["pdf"], [])          # un plan, si
++
++
++def test_plan_recursive_is_opt_in(tmp_path):
++    _mk(tmp_path, "sub/a.sldprt")
++    assert _plan_files(str(tmp_path), None, False) == []
++    assert len(_plan_files(str(tmp_path), None, True)) == 1
++
++
++def test_plan_missing_folder_raises(tmp_path):
++    with pytest.raises(SWError):
++        _plan_files(str(tmp_path / "does-not-exist"), None, False)
++
++
++def test_plan_deterministic_order(tmp_path):
++    _mk(tmp_path, "z.sldprt", "a.sldprt", "m.slddrw")
++    names = [os.path.basename(p) for p, _t, _r in _plan_files(str(tmp_path), None, False)]
++    assert names == sorted(names)
+diff --git a/src/renderer/i18n/tool-labels.ts b/src/renderer/i18n/tool-labels.ts
+index 83f605c..ff7b182 100644
+--- a/src/renderer/i18n/tool-labels.ts
++++ b/src/renderer/i18n/tool-labels.ts
+@@ -109,6 +109,7 @@ export const TOOL_LABELS: LabelMap = {
+   // export
+   export_stl: { zh: '导出 STL', en: 'Export STL', fr: 'Exporter en STL' },
+   export_file: { zh: '导出文件', en: 'Export file', fr: 'Exporter un fichier' },
++  batch_export: { zh: '批量导出', en: 'Batch export', fr: 'Export en lot' },
+   // meta
+   read_guidance: { zh: '读取规则', en: 'Read guidance', fr: 'Lire les consignes' },
+   search_files: { zh: '搜索文件', en: 'Search files', fr: 'Rechercher des fichiers' },
+-- 
+2.39.5
+
