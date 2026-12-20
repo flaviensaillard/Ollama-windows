@@ -1,5 +1,5 @@
 diff --git a/src/main/agent/agent-loop-sidecar.ts b/src/main/agent/agent-loop-sidecar.ts
-index c3d6e5a..08d24de 100644
+index c3d6e5a..8d50673 100644
 --- a/src/main/agent/agent-loop-sidecar.ts
 +++ b/src/main/agent/agent-loop-sidecar.ts
 @@ -192,6 +192,38 @@ function fmtResult(name: string, r: { ok: boolean; data?: any; error?: string; c
@@ -64,7 +64,7 @@ index c3d6e5a..08d24de 100644
  
 +        // v44: block identical repeated read-only calls (prevents analyze_view ×10 loops)
 +        if (DEDUP_READ_ONLY_TOOLS.has(call.name)) {
-+          const dedupKey = `${call.name}:${canonicalToolArgs(call.args)}`;
++          const dedupKey = `${call.name}:${canonicalToolArgs(call.parameters)}`;
 +          if (seenReadOnlyCalls.has(dedupKey)) {
 +            const resultText = `⚠️ ${call.name} déjà appelé avec les mêmes arguments — passez à l'étape suivante (infos.etape_suivante) ou rédigez la synthèse.`;
 +            call.result = resultText;
