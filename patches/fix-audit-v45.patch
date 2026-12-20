@@ -1,0 +1,46 @@
+diff --git a/sidecar/sw_agent/tools/audit.py b/sidecar/sw_agent/tools/audit.py
+index 48962f1..67804c2 100644
+--- a/sidecar/sw_agent/tools/audit.py
++++ b/sidecar/sw_agent/tools/audit.py
+@@ -1550,6 +1550,7 @@ def audit_drawing(ctx: Context, path: str = ""):
+             except Exception:  # noqa: BLE001
+                 pass
+ 
++        feat_stats: dict = {}
+         ref_diag: dict = {"chemin": ref_path or "", "source": "", "erreur": "", "etape": ref_etape}
+         if ref_model is None and ref_path:
+             try:
+@@ -1596,7 +1597,6 @@ def audit_drawing(ctx: Context, path: str = ""):
+             except Exception:  # noqa: BLE001
+                 mtype = 0
+             model_kind = {1: "part", 2: "assembly"}.get(mtype, "unknown")
+-            feat_stats: dict = {}
+             if model_kind == "part":
+                 mat, mat_err = _matiere_from_model(ref_model)
+                 ref_diag["matiere"] = mat or f"non lue ({mat_err})"
+diff --git a/src/main/agent/agent-loop-sidecar.ts b/src/main/agent/agent-loop-sidecar.ts
+index 8d50673..2e54d71 100644
+--- a/src/main/agent/agent-loop-sidecar.ts
++++ b/src/main/agent/agent-loop-sidecar.ts
+@@ -527,9 +527,11 @@ export async function runSidecarAgent(
+         }
+ 
+ 
+-        // v44: block identical repeated read-only calls (prevents analyze_view ×10 loops)
++        // v44/v45: block identical repeated read-only calls only after a previous attempt ran
++        // (allow retrying after a failed call, e.g. transient TOOL_FAILED).
++        let dedupKey: string | null = null;
+         if (DEDUP_READ_ONLY_TOOLS.has(call.name)) {
+-          const dedupKey = `${call.name}:${canonicalToolArgs(call.parameters)}`;
++          dedupKey = `${call.name}:${canonicalToolArgs(call.parameters)}`;
+           if (seenReadOnlyCalls.has(dedupKey)) {
+             const resultText = `⚠️ ${call.name} déjà appelé avec les mêmes arguments — passez à l'étape suivante (infos.etape_suivante) ou rédigez la synthèse.`;
+             call.result = resultText;
+@@ -603,6 +605,7 @@ export async function runSidecarAgent(
+           opts.onEvent?.({ type: 'text', text: `⚠️ ${r.data._advisory.note}` });
+         }
+         const resultText = fmtResult(call.name, r);
++        if (!r.ok && dedupKey) seenReadOnlyCalls.delete(dedupKey);
+         call.result = resultText;
+         opts.onEvent?.({ type: 'tool_result', toolCall: call });
+         history.push(toolMsg(call, resultText));
