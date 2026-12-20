@@ -1,7 +1,12 @@
 """Pure tests for snapshot semantics; no SolidWorks or Windows COM is required."""
 from __future__ import annotations
 
+import ast
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import snapshot_solidworks as snapshot
 
@@ -331,6 +336,55 @@ class FakePart:
         return 1
 
 
+class FakeAssemblyComponent:
+    def __init__(self, instance_name, path, configuration="Default", parent=None,
+                 suppressed=False, model_doc=None):
+        self.Name2 = instance_name
+        self.flagged_members = []
+        self.path = path
+        self.configuration = configuration
+        self.parent = parent
+        self.suppressed = suppressed
+        self.model_doc = model_doc
+
+    def GetPathName(self):
+        return self.path
+
+    def ReferencedConfiguration(self):
+        return self.configuration
+
+    def IsSuppressed(self):
+        return self.suppressed
+
+    def GetSuppression(self):
+        return 2
+
+    def GetParent(self):
+        return self.parent
+
+    def GetModelDoc2(self):
+        return self.model_doc
+
+
+class FakeAssembly:
+    def __init__(self, components):
+        self.components = tuple(components)
+        self.flagged_members = []
+
+    def GetComponents(self, top_level_only):
+        self.top_level_only = top_level_only
+        return self.components
+
+
+class FakeConfigurationDocument:
+    def __init__(self, names):
+        self.names = names
+        self.flagged_members = []
+
+    def GetConfigurationNames(self):
+        return tuple(self.names)
+
+
 class FakeOpenDocument:
     def __init__(self, path, title, read_only=True):
         self.path = path
@@ -360,6 +414,36 @@ class FakeOpenApp:
         self.close_calls.append(title)
         if self.close_succeeds:
             self.documents = [doc for doc in self.documents if doc.title != title]
+
+
+class FakeNativeModelDocument(FakeOpenDocument):
+    def GetType(self):
+        return 1
+
+
+class FakeNativeModelApp(FakeOpenApp):
+    def __init__(self, documents=()):
+        super().__init__(documents)
+        self.ActiveDoc = self.documents[-1] if self.documents else None
+        self.activated_titles = []
+        self.open_doc_options = []
+
+    def OpenDoc6(self, path, document_type, options, configuration, errors, warnings):
+        self.open_doc_options.append(options)
+        document = FakeNativeModelDocument(path, Path(path).name, read_only=True)
+        self.documents.append(document)
+        self.ActiveDoc = document
+        return document
+
+    def CloseDoc(self, title):
+        super().CloseDoc(title)
+        if self.ActiveDoc is not None and self.ActiveDoc.title == title:
+            self.ActiveDoc = self.documents[-1] if self.documents else None
+
+    def ActivateDoc3(self, title, rebuild, options, errors):
+        self.activated_titles.append(title)
+        self.ActiveDoc = next((doc for doc in self.documents if doc.title == title), None)
+        return self.ActiveDoc
 
 
 class FakeUnreadableOpenDocument:
@@ -642,6 +726,48 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(snapshot.as_number((1, 0.25)), 1.0)
         self.assertIsNone(snapshot.as_number(True))
 
+    def test_read_only_guard_blocks_unapproved_member_before_com_dispatch(self):
+        calls = []
+        snapshot.sw_get = lambda *args: calls.append(args)
+        reader = snapshot.SnapshotReader()
+
+        ok, value = reader.call(SimpleNamespace(), "Save3", section="test")
+
+        self.assertFalse(ok)
+        self.assertIsNone(value)
+        self.assertEqual(calls, [])
+        self.assertEqual(len(reader.errors), 1)
+        self.assertEqual(reader.errors[0]["api_member"], "read_only_policy_guard")
+        self.assertEqual(reader.errors[0]["exception_type"], "ReadOnlyPolicyViolation")
+        self.assertNotIn("Save3", str(reader.errors))
+
+    def test_read_only_guard_allows_reviewed_query_members(self):
+        marker = object()
+        snapshot.sw_get = lambda obj, member, *args: (marker, member, args)
+        reader = snapshot.SnapshotReader()
+
+        ok, value = reader.call(SimpleNamespace(), "GetType", section="test")
+
+        self.assertTrue(ok)
+        self.assertEqual(value, (marker, "GetType", ()))
+        self.assertEqual(reader.errors, [])
+
+    def test_all_raw_bridge_reads_use_the_guarded_dispatch_wrapper(self):
+        source = Path(snapshot.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        raw_calls = [node for node in ast.walk(tree)
+                     if isinstance(node, ast.Call)
+                     and isinstance(node.func, ast.Name)
+                     and node.func.id == "sw_get"]
+        self.assertEqual(len(raw_calls), 1)
+        self.assertIn("return sw_get(obj, member, *args)", source)
+        self.assertFalse(any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr.casefold().startswith("save")
+            for node in ast.walk(tree)
+        ))
+
     def test_dimension_uses_documented_index_and_text_parts(self):
         reader = snapshot.SnapshotReader()
         display_dimension = FakeDisplayDimension()
@@ -903,6 +1029,18 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(cleanup["new_references_closed_read_only"], 0)
         self.assertEqual(cleanup["new_references_left_open"], 1)
 
+    def test_ambiguous_document_title_is_never_used_to_close_a_reference(self):
+        new_document = FakeOpenDocument("/new/part.sldprt", "part.sldprt")
+        preexisting_document = FakeOpenDocument("/existing/part.sldprt", "part.sldprt")
+        app = FakeOpenApp([new_document, preexisting_document])
+        cleanup = {"new_references_closed_read_only": 0, "new_references_left_open": 0}
+        snapshot.close_new_model_references(
+            app, {"/new/part.sldprt": (True, True)}, cleanup
+        )
+        self.assertEqual(app.close_calls, [])
+        self.assertEqual(app.documents, [new_document, preexisting_document])
+        self.assertEqual(cleanup["new_references_left_open"], 1)
+
     def test_preexisting_reference_is_never_closed(self):
         doc = FakeOpenDocument("/models/part.sldprt", "part.sldprt")
         app = FakeOpenApp([doc])
@@ -923,6 +1061,11 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertEqual(app.close_calls, [])
         self.assertEqual(cleanup["new_references_closed_read_only"], 0)
         self.assertEqual(cleanup["new_references_left_open"], 1)
+
+    def test_snapshot_refuses_to_track_unidentifiable_preexisting_documents(self):
+        with self.assertRaisesRegex(RuntimeError, "path could not be verified"):
+            snapshot.verified_open_document_paths(
+                FakeOpenApp([FakeUnreadableOpenDocument()]))
 
     def test_missing_dimension_tolerance_data_marks_snapshot_partial(self):
         report = {
@@ -1013,6 +1156,99 @@ class SnapshotSemanticsTests(unittest.TestCase):
         self.assertNotIn("private-value", diagnostics)
         self.assertNotIn("private/interface-name", diagnostics)
         self.assertNotIn("private-view-name", diagnostics)
+
+    def test_configuration_names_are_read_without_activation(self):
+        document = FakeConfigurationDocument(["Default", "Config-B"])
+        names, status = snapshot.collect_configuration_names(snapshot.SnapshotReader(), document)
+        self.assertEqual(names, ["Default", "Config-B"])
+        self.assertEqual(status, "api_returned_values")
+        self.assertIn("GetConfigurationNames", document.flagged_members)
+
+    def test_assembly_component_snapshot_hashes_paths_and_keeps_occurrences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            part_path = Path(directory) / "part.SLDPRT"
+            part_path.write_bytes(b"local test fixture")
+            parent = FakeAssemblyComponent("Subassembly-1", "")
+            components = [
+                FakeAssemblyComponent("Part-1", str(part_path), parent=parent,
+                                      model_doc=FakePart()),
+                FakeAssemblyComponent("Part-2", str(part_path), parent=parent,
+                                      model_doc=FakePart()),
+            ]
+            assembly = FakeAssembly(components)
+            result = snapshot.collect_assembly_components(
+                snapshot.SnapshotReader(), assembly,
+                str(Path(directory) / "root.sldasm"), "Default")
+        self.assertEqual(assembly.top_level_only, False)
+        self.assertIn("GetComponents", assembly.flagged_members)
+        self.assertEqual(result["status"], "api_returned_values")
+        self.assertEqual(result["component_count_recorded"], 2)
+        self.assertEqual(result["unique_model_reference_count"], 1)
+        self.assertEqual(result["components"][0]["instance_name"], "Part-1")
+        self.assertEqual(result["components"][0]["parent_instance_name"], "Subassembly-1")
+        self.assertEqual(result["components"][0]["model_document_type"], "part")
+        self.assertTrue(result["components"][0]["file_exists"])
+        for member in ("GetPathName", "GetSuppression", "GetParent", "GetModelDoc2"):
+            self.assertIn(member, components[0].flagged_members)
+        self.assertNotIn(str(directory), str(result))
+        self.assertNotIn("path", result["components"][0])
+
+    def test_virtual_or_unresolved_component_is_not_guessed_from_its_name(self):
+        assembly = FakeAssembly([FakeAssemblyComponent("VirtualPart-1", "")])
+        result = snapshot.collect_assembly_components(
+            snapshot.SnapshotReader(), assembly, "/assemblies/root.sldasm", "Default")
+        component = result["components"][0]
+        self.assertIsNone(component["model_id"])
+        self.assertIsNone(component["file_exists"])
+        self.assertEqual(component["instance_name"], "VirtualPart-1")
+        self.assertEqual(result["status"], "api_returned_values")
+
+    def test_standalone_snapshot_reactivates_previously_active_document(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "selected.SLDPRT"
+            model_path.write_bytes(b"local test fixture")
+            previous = FakeOpenDocument(str(Path(directory) / "previous.SLDPRT"),
+                                        "previous.SLDPRT")
+            app = FakeNativeModelApp([previous])
+            client = SimpleNamespace(
+                GetActiveObject=lambda program_id: app,
+                dynamic=SimpleNamespace(Dispatch=lambda dispatch: dispatch),
+            )
+            with patch.object(snapshot, "win32_client", client), \
+                    patch.object(snapshot, "typeinfo", FakeTypeInfo), \
+                    patch.object(snapshot, "sw_get", fake_sw_get), \
+                    patch.object(snapshot, "_byref_int", lambda: FakeByRef(0)), \
+                    patch.object(snapshot, "collect_model_snapshot_data",
+                                 return_value={"active_configuration": "Default"}):
+                report = snapshot.inspect_native_model_file(str(model_path))
+
+        self.assertEqual(app.open_doc_options, [3])
+        self.assertEqual(app.activated_titles, ["previous.SLDPRT"])
+        self.assertIs(app.ActiveDoc, previous)
+        self.assertTrue(report["cleanup"]["document_closed_by_script"])
+        self.assertTrue(report["document"]["source_file_unchanged_during_snapshot"])
+
+    def test_standalone_model_summary_uses_model_completeness_checks(self):
+        report = {
+            "document": {
+                "type": "part", "opened_read_only": True,
+                "source_file_unchanged_during_snapshot": True,
+                "configuration_catalog_status": "api_returned_values",
+                "configurations_reported": ["Default"],
+                "property_scopes": [{"status": "api_returned_empty", "properties": []}],
+                "feature_tree": {"status": "api_returned_empty", "features": []},
+                "equations": {"status": "api_returned_empty", "equations": []},
+                "assembly_structure": {"status": "not_applicable", "components": []},
+            },
+            "extraction_errors": [], "truncations": [],
+            "cleanup": {"document_closed_by_script": True,
+                        "new_references_closed_read_only": 0,
+                        "new_references_left_open": 0},
+        }
+        partial, counts = snapshot.summarize(report)
+        self.assertFalse(partial)
+        self.assertEqual(counts["document_type"], "part")
+        self.assertEqual(counts["configurations"], 1)
 
 
 if __name__ == "__main__":

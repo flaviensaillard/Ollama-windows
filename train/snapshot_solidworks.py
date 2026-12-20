@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Local, read-only snapshot of one SolidWorks drawing and direct references.
+"""Local, read-only snapshots of one native SolidWorks file and its evidence.
 
 This is an extraction aid, not a validated dataset or a visual audit. It never
 saves a source document and writes business data only under LOCALAPPDATA.
@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SIDECAR = ROOT / "Millwright" / "sidecar"
 MAX_VIEW_CHAIN = 200
 MAX_MODEL_REFERENCES = 10
+MAX_CONFIGURATIONS = 200
+MAX_ASSEMBLY_COMPONENTS = 5000
 MAX_FEATURES = 5000
 MAX_DIMENSIONS_PER_DOCUMENT = 10000
 MAX_ANNOTATIONS_PER_VIEW = 5000
@@ -38,6 +40,34 @@ SAFE_ERROR_CONTEXTS = frozenset({
     "feature_display_dimension", "sheet_property_source", "dimension_tolerance",
 })
 DEFAULT_CUSTOM_PROPERTY_VIEW_LABELS = frozenset({"default", "par defaut"})
+
+# Query members that have been reviewed for this local extractor. New COM reads
+# must be added deliberately; unknown names fail closed before IDispatch runs.
+# OpenDoc6/CloseDoc/ActivateDoc3 are separate, narrowly guarded lifecycle calls:
+# opening always requests Silent|ReadOnly, closing requires verified identity,
+# and activation only restores the previously active document.
+READ_ONLY_SW_API_MEMBERS = frozenset({
+    "ActiveConfiguration", "ConfigurationManager", "CustomPropertyManager",
+    "CustomPropertyView", "Extension", "FirstFeature", "FullName", "Get3",
+    "GetAnnotation", "GetComponents", "GetCount", "GetDimension", "GetDimension2",
+    "GetDisplayDimensions", "GetEquation", "GetEquationMgr", "GetFirstAnnotation",
+    "GetFirstAnnotation2", "GetFirstDisplayDimension", "GetFirstSubFeature",
+    "GetFirstView", "GetMaterialPropertyName2", "GetMaxValue", "GetMinValue",
+    "GetModelDoc2", "GetName", "GetName2", "GetNames", "GetNext2",
+    "GetNextDisplayDimension", "GetNextFeature", "GetNextSubFeature", "GetNextView",
+    "GetNotes", "GetParent", "GetPathName", "GetPosition", "GetReferencedModelName",
+    "GetSheetNames", "GetSpecificAnnotation", "GetSuppression", "GetSystemValue2",
+    "GetText", "GetToleranceType", "GetType", "GetTypeName", "GetTypeName2",
+    "GetViews", "GetVisible", "GetConfigurationNames", "GetDocuments", "GetTitle",
+    "IsOpenedReadOnly", "IsReference", "IsSuppressed", "Name", "Name2", "Parameter",
+    "ReferencedConfiguration", "ReferencedDocument", "ScaleDecimal", "Sheet",
+    "SystemValue", "Tolerance", "Type",
+})
+
+
+class ReadOnlyPolicyViolation(RuntimeError):
+    """Raised before dispatch when a COM member is outside the read-only allowlist."""
+
 
 # Loaded only on Windows, after the launcher selected Alice's pywin32 runtime.
 win32_client = None
@@ -64,6 +94,15 @@ def load_sidecar() -> None:
     sw_get = _sw_get
     ComExecutor = _ComExecutor
     _byref_int = _byref_int_impl
+
+
+def guarded_sw_get(obj, member: str, *args):
+    """Dispatch only an explicitly reviewed query member; never fall through."""
+    if not isinstance(member, str) or member not in READ_ONLY_SW_API_MEMBERS:
+        raise ReadOnlyPolicyViolation("COM member is not approved for read-only extraction")
+    if not callable(sw_get):
+        raise RuntimeError("Alice's SolidWorks COM bridge is not loaded")
+    return sw_get(obj, member, *args)
 
 
 def path_id(value: str) -> str:
@@ -215,7 +254,7 @@ def material_evidence(property_scopes: list[dict], model_api: list[dict]) -> dic
 
 def open_docs(app) -> list:
     typeinfo.flag_methods(app, "ISldWorks")
-    result = sw_get(app, "GetDocuments")
+    result = guarded_sw_get(app, "GetDocuments")
     if result is None:
         return []
     if isinstance(result, (list, tuple)):
@@ -230,14 +269,14 @@ def document_path(doc) -> str:
         typeinfo.flag_methods(doc, "IModelDoc2")
     except Exception:  # noqa: BLE001
         pass
-    return str(sw_get(doc, "GetPathName") or "")
+    return str(guarded_sw_get(doc, "GetPathName") or "")
 
 
 def document_title(doc) -> str:
     if doc is None:
         return ""
     try:
-        return str(sw_get(doc, "GetTitle") or "")
+        return str(guarded_sw_get(doc, "GetTitle") or "")
     except Exception:  # noqa: BLE001
         return ""
 
@@ -305,7 +344,7 @@ class SnapshotReader:
 
     def call_result(self, obj, member: str, *args) -> tuple[bool, Any, Exception | None]:
         try:
-            return True, sw_get(obj, member, *args), None
+            return True, guarded_sw_get(obj, member, *args), None
         except Exception as exc:  # noqa: BLE001
             return False, None, exc
 
@@ -313,7 +352,9 @@ class SnapshotReader:
              record_error: bool = False,
              error_context: str | None = None) -> tuple[bool, Any]:
         ok, value, exc = self.call_result(obj, member, *args)
-        if not ok and record_error and exc is not None:
+        if not ok and isinstance(exc, ReadOnlyPolicyViolation):
+            self.note_error(section, "read_only_policy_guard", exc)
+        elif not ok and record_error and exc is not None:
             self.note_error(section, member, exc, error_context)
         return ok, value
 
@@ -384,7 +425,9 @@ class SnapshotReader:
                     return True, value_cast, casted
                 if cast_exc is not None:
                     final_exc = cast_exc
-        if final_exc is not None:
+        if isinstance(final_exc, ReadOnlyPolicyViolation):
+            self.note_error(section, "read_only_policy_guard", final_exc)
+        elif final_exc is not None:
             self.note_error(section, member, final_exc, error_context)
         return False, None, used_obj
 
@@ -1090,7 +1133,7 @@ class SnapshotReader:
         result = {"status": "api_unavailable", "configuration": configuration,
                   "features": []}
         try:
-            typeinfo.flag_doc(document, int(sw_get(document, "GetType") or 0))
+            typeinfo.flag_doc(document, int(guarded_sw_get(document, "GetType") or 0))
         except Exception as exc:  # noqa: BLE001
             self.note_error("features", "flag_doc", exc)
         ok, first = self.call(document, "FirstFeature", section="features")
@@ -1180,6 +1223,210 @@ def resolve_model_reference(raw_path: str, drawing_path: str) -> str:
     if not os.path.isabs(value):
         value = os.path.join(os.path.dirname(drawing_path), value)
     return os.path.abspath(os.path.normpath(value))
+
+
+def collect_configuration_names(reader: SnapshotReader, document,
+                                section: str = "configurations") -> tuple[list[str], str]:
+    """Read configuration names without activating or changing a configuration."""
+    reader.flag_member(document, "GetConfigurationNames")
+    ok, raw_names = reader.call(document, "GetConfigurationNames", section=section,
+                                record_error=True)
+    if not ok:
+        return [], "api_error"
+    if raw_names is None:
+        return [], "api_returned_none"
+    if isinstance(raw_names, str):
+        names = [raw_names] if raw_names else []
+    elif isinstance(raw_names, (tuple, list)):
+        names = [text for value in raw_names if (text := as_string(value))]
+    else:
+        return [], "unexpected_result_type"
+    if len(names) > MAX_CONFIGURATIONS:
+        reader.truncations.append("configuration_limit")
+        names = names[:MAX_CONFIGURATIONS]
+        return names, "truncated"
+    return names, "api_returned_values" if names else "api_returned_empty"
+
+
+def collect_assembly_components(reader: SnapshotReader, assembly,
+                                assembly_path: str,
+                                configuration: str | None = None) -> dict:
+    """Extract active-configuration component occurrences without serializing paths."""
+    result = {
+        "status": "api_unavailable",
+        "source_method": "IAssemblyDoc.GetComponents(false)",
+        "configuration": configuration,
+        "component_count_reported": None,
+        "component_count_recorded": 0,
+        "unique_model_reference_count": 0,
+        "components": [],
+    }
+    reader.flag(assembly, "IAssemblyDoc", "assembly_components")
+    reader.flag_member(assembly, "GetComponents")
+    errors_before = len(reader.errors) + reader.omitted_error_count
+    ok, raw_components = reader.call(
+        assembly, "GetComponents", False, section="assembly_components",
+        record_error=True,
+    )
+    if not ok:
+        result["status"] = "api_error"
+        return result
+    if raw_components is None:
+        result["status"] = "api_returned_none"
+        return result
+    is_collection, components = sequence_items(raw_components)
+    if not is_collection:
+        result["status"] = "unexpected_result_type"
+        return result
+
+    result["component_count_reported"] = len(components)
+    local_paths: set[str] = set()
+    component_error = False
+    for index, component in enumerate(components[:MAX_ASSEMBLY_COMPONENTS]):
+        if component is None:
+            component_error = True
+            continue
+        reader.flag(component, "IComponent2", "assembly_components")
+        instance_name, name_api = reader.get_first_string(
+            component, ("Name2", "Name"), "assembly_components")
+        if instance_name is None:
+            component_error = True
+
+        reader.flag_member(component, "GetPathName")
+        ok_path, raw_path = reader.call(
+            component, "GetPathName", section="assembly_components", record_error=True)
+        if not ok_path:
+            component_error = True
+        raw_path_text = as_string(raw_path) if ok_path else None
+        component_path = (resolve_model_reference(raw_path_text, assembly_path)
+                          if raw_path_text else "")
+        extension = Path(component_path).suffix.lower() if component_path else ""
+        model_id = path_id(component_path) if component_path else None
+        file_exists = os.path.isfile(component_path) if component_path else None
+        if component_path:
+            local_paths.add(os.path.normcase(component_path))
+
+        ok_configuration, raw_configuration = reader.call(
+            component, "ReferencedConfiguration", section="assembly_components",
+            record_error=True,
+        )
+        if not ok_configuration:
+            component_error = True
+        referenced_configuration = (as_string(raw_configuration)
+                                    if ok_configuration else None)
+
+        ok_suppressed, raw_suppressed = reader.call(
+            component, "IsSuppressed", section="assembly_components", record_error=True)
+        if not ok_suppressed:
+            component_error = True
+        suppressed = raw_suppressed if isinstance(raw_suppressed, bool) else None
+        reader.flag_member(component, "GetSuppression")
+        ok_suppression, raw_suppression = reader.call(
+            component, "GetSuppression", section="assembly_components")
+        suppression_state = None
+        if ok_suppression:
+            if isinstance(raw_suppression, bool):
+                suppression_state = raw_suppression
+            elif isinstance(raw_suppression, (int, float)):
+                suppression_state = (int(raw_suppression)
+                                     if float(raw_suppression).is_integer()
+                                     else float(raw_suppression))
+            else:
+                suppression_state = as_string(raw_suppression)
+
+        reader.flag_member(component, "GetParent")
+        ok_parent, parent = reader.call(component, "GetParent", section="assembly_components")
+        parent_name = None
+        if ok_parent and parent is not None:
+            parent_name, _ = reader.get_first_string(
+                parent, ("Name2", "Name"), "assembly_components")
+
+        reader.flag_member(component, "GetModelDoc2")
+        ok_model, model_doc = reader.call(
+            component, "GetModelDoc2", section="assembly_components")
+        if not ok_model:
+            loaded_document_state = "api_error"
+            component_error = True
+            model_document_type = None
+        elif model_doc is None:
+            loaded_document_state = "api_returned_none"
+            model_document_type = None
+        else:
+            loaded_document_state = "api_returned_value"
+            ok_type, raw_type = reader.call(
+                model_doc, "GetType", section="assembly_components")
+            numeric_type = as_number(raw_type) if ok_type else None
+            if numeric_type is not None and numeric_type.is_integer():
+                model_type_id = int(numeric_type)
+                model_document_type = {1: "part", 2: "assembly"}.get(
+                    model_type_id, str(model_type_id))
+            else:
+                model_document_type = None
+
+        result["components"].append({
+            "component_id": f"component-{index + 1:05d}",
+            "instance_name": instance_name,
+            "instance_name_api": name_api,
+            "parent_instance_name": parent_name,
+            "model_id": model_id,
+            "model_extension": extension or None,
+            "file_exists": file_exists,
+            "referenced_configuration": referenced_configuration,
+            "suppressed_api": suppressed,
+            "suppression_state_api": suppression_state,
+            "loaded_document_api_state": loaded_document_state,
+            "model_document_type": model_document_type,
+        })
+
+    if len(components) > MAX_ASSEMBLY_COMPONENTS:
+        reader.truncations.append("assembly_component_limit")
+        result["status"] = "truncated"
+    elif component_error or len(reader.errors) + reader.omitted_error_count > errors_before:
+        result["status"] = "partial_api_error"
+    else:
+        result["status"] = "api_returned_values" if result["components"] else "api_returned_empty"
+    result["component_count_recorded"] = len(result["components"])
+    result["unique_model_reference_count"] = len(local_paths)
+    return result
+
+
+def collect_model_snapshot_data(reader: SnapshotReader, model_doc,
+                                model_type: int, model_path: str,
+                                preferred_configurations: list[str] | None = None) -> dict:
+    """Collect model evidence without switching configuration or editing the document."""
+    active = reader.active_configuration(model_doc, "model")
+    configuration_names, configuration_status = collect_configuration_names(reader, model_doc)
+    configurations: list[str] = []
+    for configuration in [*(configuration_names or []), *(preferred_configurations or []), active]:
+        if isinstance(configuration, str) and configuration and configuration not in configurations:
+            configurations.append(configuration)
+    if len(configurations) > MAX_CONFIGURATIONS:
+        configurations = configurations[:MAX_CONFIGURATIONS]
+        reader.truncations.append("configuration_limit")
+        configuration_status = "truncated"
+
+    property_scopes = [reader.collect_property_scope(model_doc, "", "model_document")]
+    for configuration in configurations:
+        property_scopes.append(reader.collect_property_scope(
+            model_doc, configuration, f"model_configuration:{configuration}"))
+    material_api = reader.material_api_values(model_doc, configurations or [""], "material")
+    feature_tree = reader.collect_features(model_doc, active)
+    equations = reader.collect_equations(model_doc, active)
+    assembly_structure = (
+        collect_assembly_components(reader, model_doc, model_path, active)
+        if model_type == 2 else {"status": "not_applicable", "components": []}
+    )
+    return {
+        "active_configuration": active,
+        "configuration_catalog_status": configuration_status,
+        "configurations_reported": configuration_names,
+        "property_scopes": property_scopes,
+        "material_api": material_api,
+        "material_evidence": material_evidence(property_scopes, material_api),
+        "feature_tree": feature_tree,
+        "equations": equations,
+        "assembly_structure": assembly_structure,
+    }
 
 
 def collect_view_chain(reader: SnapshotReader, drawing, sheet_name: str,
@@ -1334,6 +1581,90 @@ def find_open_doc(app, path: str):
     return None
 
 
+def verified_open_document_paths(app) -> set[str]:
+    """Return normalized paths only when every currently open document is identifiable."""
+    try:
+        documents = open_docs(app)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError("Could not enumerate currently open SolidWorks documents") from exc
+    paths: set[str] = set()
+    for candidate in documents:
+        if candidate is None:
+            raise RuntimeError("An open SolidWorks document could not be identified")
+        try:
+            candidate_path = document_path(candidate)
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError("An open SolidWorks document path could not be verified") from exc
+        if not candidate_path:
+            raise RuntimeError("An open SolidWorks document has no verifiable file path")
+        paths.add(os.path.normcase(os.path.abspath(candidate_path)))
+    return paths
+
+
+def can_close_document_by_title(app, title: str, expected_path: str) -> bool:
+    """Refuse CloseDoc unless its title uniquely identifies the verified full path."""
+    if not title or not expected_path:
+        return False
+    try:
+        documents = open_docs(app)
+    except Exception:  # noqa: BLE001 — no close without a complete ambiguity check.
+        return False
+    expected_found = False
+    for candidate in documents:
+        if candidate is None:
+            return False
+        candidate_title = document_title(candidate)
+        if not candidate_title:
+            return False
+        if candidate_title != title:
+            continue
+        try:
+            candidate_path = document_path(candidate)
+        except Exception:  # noqa: BLE001
+            return False
+        if not candidate_path or not same_path(candidate_path, expected_path):
+            return False
+        expected_found = True
+    return expected_found
+
+
+def track_new_model_documents(app, initial_paths: set[str], excluded_paths: set[str],
+                              documents: dict[str, tuple[bool, bool]], cleanup: dict) -> None:
+    """Track newly loaded part/assembly documents before closing their parent.
+
+    This catches components that SolidWorks auto-loads while opening a drawing
+    with a referenced assembly. Unreadable paths are counted as unverified and
+    are never closed by title or basename.
+    """
+    try:
+        live_documents = open_docs(app)
+    except Exception:  # noqa: BLE001 - inability to enumerate is not a safe close signal
+        cleanup["new_references_left_open"] += 1
+        return
+    normalized_exclusions = {os.path.normcase(os.path.abspath(path)) for path in excluded_paths}
+    for candidate in live_documents:
+        if candidate is None:
+            continue
+        try:
+            candidate_path = document_path(candidate)
+        except Exception:  # noqa: BLE001
+            cleanup["new_references_left_open"] += 1
+            continue
+        if not candidate_path:
+            cleanup["new_references_left_open"] += 1
+            continue
+        normalized_path = os.path.normcase(os.path.abspath(candidate_path))
+        if normalized_path in initial_paths or normalized_path in normalized_exclusions:
+            continue
+        if Path(candidate_path).suffix.lower() not in (".sldprt", ".sldasm"):
+            continue
+        try:
+            was_read_only = bool(guarded_sw_get(candidate, "IsOpenedReadOnly"))
+        except Exception:  # noqa: BLE001
+            was_read_only = False
+        documents.setdefault(normalized_path, (True, was_read_only))
+
+
 def close_new_model_references(app, documents: dict[str, tuple[bool, bool]],
                                cleanup: dict) -> None:
     """Close only new, read-only references that still exist after the drawing closes.
@@ -1355,11 +1686,11 @@ def close_new_model_references(app, documents: dict[str, tuple[bool, bool]],
                 cleanup["new_references_closed_read_only"] += 1
             continue
         try:
-            if not bool(sw_get(model_doc, "IsOpenedReadOnly")):
+            if not bool(guarded_sw_get(model_doc, "IsOpenedReadOnly")):
                 cleanup["new_references_left_open"] += 1
                 continue
             title = document_title(model_doc)
-            if not title:
+            if not title or not can_close_document_by_title(app, title, model_path):
                 cleanup["new_references_left_open"] += 1
                 continue
             app.CloseDoc(title)
@@ -1382,16 +1713,7 @@ def inspect_drawing(drawing_path: str) -> dict:
     typeinfo.flag_methods(app, "ISldWorks")
 
     target = os.path.abspath(drawing_path)
-    initial_docs = open_docs(app)
-    initial_paths: set[str] = set()
-    for existing in initial_docs:
-        if existing is not None:
-            try:
-                current = document_path(existing)
-            except Exception:  # noqa: BLE001
-                current = ""
-            if current:
-                initial_paths.add(os.path.normcase(os.path.abspath(current)))
+    initial_paths = verified_open_document_paths(app)
     if os.path.normcase(target) in initial_paths:
         raise RuntimeError("Close the selected drawing without saving before taking a snapshot")
 
@@ -1426,10 +1748,10 @@ def inspect_drawing(drawing_path: str) -> dict:
             raise RuntimeError("SolidWorks did not return the selected drawing")
         opened_drawing = True
         typeinfo.flag_doc(drawing_doc, 3)
-        actual_drawing_type = int(sw_get(drawing_doc, "GetType") or 0)
+        actual_drawing_type = int(guarded_sw_get(drawing_doc, "GetType") or 0)
         if actual_drawing_type != 3:
             raise RuntimeError("SolidWorks returned a document that is not a drawing")
-        read_only = bool(sw_get(drawing_doc, "IsOpenedReadOnly"))
+        read_only = bool(guarded_sw_get(drawing_doc, "IsOpenedReadOnly"))
         drawing_read_only = read_only
         if not read_only:
             raise RuntimeError("SolidWorks did not confirm read-only mode; no snapshot was inspected")
@@ -1444,7 +1766,7 @@ def inspect_drawing(drawing_path: str) -> dict:
         else:
             raise RuntimeError("SolidWorks returned an unexpected sheet-list type")
         if len(sheet_names) != 1:
-            raise RuntimeError("Snapshot v5 accepts exactly one sheet; no snapshot was inspected")
+            raise RuntimeError("Snapshot v6 accepts exactly one sheet; no snapshot was inspected")
         sheet_name = sheet_names[0]
 
         # Snapshot only the views directly in this drawing; never search the folder
@@ -1475,9 +1797,12 @@ def inspect_drawing(drawing_path: str) -> dict:
                 "document_type": None, "opened_read_only": None,
                 "file_sha256_before": file_sha256(model_path) if ref["exists"] else None,
                 "property_scopes": [], "active_configuration": None,
+                "configuration_catalog_status": "not_inspected",
+                "configurations_reported": [],
                 "material_api": [], "material_evidence": None,
                 "feature_tree": {"status": "not_inspected", "features": []},
                 "equations": {"status": "not_inspected", "equations": []},
+                "assembly_structure": {"status": "not_inspected", "components": []},
             }
             if not ref["exists"]:
                 model_entry["inspection_status"] = "referenced_file_missing"
@@ -1529,10 +1854,10 @@ def inspect_drawing(drawing_path: str) -> dict:
                     model_docs_to_close[model_key] = (should_close, False)
                     model_results.append(model_entry)
                     continue
-                actual_type = int(sw_get(model_doc, "GetType") or 0)
+                actual_type = int(guarded_sw_get(model_doc, "GetType") or 0)
                 model_entry["document_type"] = {1: "part", 2: "assembly"}.get(actual_type, str(actual_type))
                 typeinfo.flag_doc(model_doc, actual_type)
-                model_read_only = bool(sw_get(model_doc, "IsOpenedReadOnly"))
+                model_read_only = bool(guarded_sw_get(model_doc, "IsOpenedReadOnly"))
                 model_entry["opened_read_only"] = model_read_only
                 should_close = (opened_by_script or
                                 os.path.normcase(os.path.abspath(model_path)) not in initial_paths)
@@ -1547,23 +1872,8 @@ def inspect_drawing(drawing_path: str) -> dict:
                     model_results.append(model_entry)
                     continue
 
-                model_entry["active_configuration"] = reader.active_configuration(model_doc, "model")
-                configurations = list(ref["configurations"])
-                if model_entry["active_configuration"] and model_entry["active_configuration"] not in configurations:
-                    configurations.append(model_entry["active_configuration"])
-                model_entry["property_scopes"].append(
-                    reader.collect_property_scope(model_doc, "", "model_document"))
-                for configuration in configurations:
-                    model_entry["property_scopes"].append(reader.collect_property_scope(
-                        model_doc, configuration, f"model_configuration:{configuration}"))
-                model_entry["material_api"] = reader.material_api_values(
-                    model_doc, configurations or [""], "material")
-                model_entry["feature_tree"] = reader.collect_features(
-                    model_doc, model_entry["active_configuration"])
-                model_entry["equations"] = reader.collect_equations(
-                    model_doc, model_entry["active_configuration"])
-                model_entry["material_evidence"] = material_evidence(
-                    model_entry["property_scopes"], model_entry["material_api"])
+                model_entry.update(collect_model_snapshot_data(
+                    reader, model_doc, actual_type, model_path, ref["configurations"]))
                 model_entry["inspection_status"] = "inspected_read_only"
             except Exception as exc:  # noqa: BLE001
                 reader.note_error("models", "document_inspection", exc)
@@ -1577,7 +1887,7 @@ def inspect_drawing(drawing_path: str) -> dict:
             reader.truncations.append("extraction_error_detail_limit")
         drawing_material_api = []
         report = {
-            "schema": "alice-solidworks-local-snapshot-v5",
+            "schema": "alice-solidworks-local-snapshot-v6",
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "status": "unreviewed_local_snapshot",
             "drawing": {
@@ -1624,12 +1934,15 @@ def inspect_drawing(drawing_path: str) -> dict:
             ],
         }
     finally:
+        # Capture direct and nested model documents before closing the drawing;
+        # it may unload some references and leave others open.
+        track_new_model_documents(app, initial_paths, {target}, model_docs_to_close, cleanup)
         # Close the drawing first: SolidWorks may unload its referenced models
         # with it, invalidating COM objects captured from the drawing's views.
         try:
             if opened_drawing and drawing_doc is not None and drawing_read_only:
                 title = document_title(drawing_doc)
-                if title:
+                if title and can_close_document_by_title(app, title, target):
                     app.CloseDoc(title)
                     cleanup["drawing_closed_by_script"] = find_open_doc(app, target) is None
         except Exception:  # noqa: BLE001
@@ -1668,8 +1981,174 @@ def inspect_drawing(drawing_path: str) -> dict:
     return report
 
 
+def inspect_native_model_file(model_path: str) -> dict:
+    """Read one standalone .sldprt or .sldasm in verified read-only mode."""
+    extension = Path(model_path).suffix.lower()
+    expected_type = {".sldprt": 1, ".sldasm": 2}.get(extension)
+    if expected_type is None:
+        raise RuntimeError("Only one .sldprt or .sldasm file is accepted by the model reader")
+
+    raw = win32_client.GetActiveObject("SldWorks.Application")
+    app = win32_client.dynamic.Dispatch(getattr(raw, "_oleobj_", raw))
+    typeinfo.flag_methods(app, "ISldWorks")
+    target = os.path.abspath(model_path)
+    target_key = os.path.normcase(target)
+    initial_paths = verified_open_document_paths(app)
+    if target_key in initial_paths:
+        raise RuntimeError("Close the selected model without saving before taking a snapshot")
+
+    previous = getattr(app, "ActiveDoc", None)
+    previous_title = document_title(previous)
+    opened_document = False
+    document_read_only = False
+    document_identity_verified = False
+    model_docs_to_close: dict[str, tuple[bool, bool]] = {}
+    cleanup = {"document_closed_by_script": False,
+               "new_references_closed_read_only": 0,
+               "new_references_left_open": 0}
+    reader = SnapshotReader()
+    report = None
+    model_doc = None
+    try:
+        model_hash_before = file_sha256(target)
+        try:
+            model_doc = open_doc_read_only(app, target, expected_type)
+        except Exception as exc:  # noqa: BLE001
+            reader.note_error("document", "OpenDoc6", exc)
+        if model_doc is None:
+            for candidate in open_docs(app):
+                if candidate is None:
+                    continue
+                try:
+                    if same_path(document_path(candidate), target):
+                        model_doc = candidate
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+        if model_doc is None:
+            raise RuntimeError("SolidWorks did not return the selected model document")
+        opened_document = True
+        actual_path = document_path(model_doc)
+        if not actual_path or not same_path(actual_path, target):
+            raise RuntimeError("SolidWorks returned a document whose path could not be verified")
+        document_identity_verified = True
+        typeinfo.flag_doc(model_doc, expected_type)
+        document_read_only = bool(guarded_sw_get(model_doc, "IsOpenedReadOnly"))
+        if not document_read_only:
+            raise RuntimeError("SolidWorks did not confirm read-only mode; no model data was inspected")
+        actual_type = int(guarded_sw_get(model_doc, "GetType") or 0)
+        if actual_type != expected_type:
+            raise RuntimeError("SolidWorks returned a document whose type does not match its extension")
+
+        data = collect_model_snapshot_data(reader, model_doc, actual_type, target)
+        if reader.omitted_error_count:
+            reader.truncations.append("extraction_error_detail_limit")
+        report = {
+            "schema": "alice-solidworks-local-model-snapshot-v1",
+            "created_utc": datetime.now(timezone.utc).isoformat(),
+            "status": "unreviewed_local_snapshot",
+            "document": {
+                "source_id": path_id(target),
+                "extension": extension,
+                "type": "part" if actual_type == 1 else "assembly",
+                "file_sha256_before": model_hash_before,
+                "opened_read_only": True,
+                **data,
+            },
+            "extraction_errors": reader.errors,
+            "interface_binding_fallbacks": [
+                {"interface": interface, "context": context, "count": count}
+                for (interface, context), count in sorted(reader.binding_fallbacks.items())
+            ],
+            "truncations": sorted(set(reader.truncations)),
+            "visual_review": {"performed": False, "status": "not_performed"},
+            "limitations": [
+                "One selected model only; no directory or corpus scan.",
+                "The feature tree, equations and configuration-level properties are raw API evidence, not validated design intent.",
+                "Features/equations are read for the active configuration; other configurations are listed and their custom properties may be read without activation.",
+                "For assemblies, the component occurrence list is limited to the active configuration; referenced part/subassembly geometry is not recursively inspected.",
+                "No geometry, drawing, visual representation, manufacturing requirement, standard or customer specification is inferred.",
+            ],
+        }
+    finally:
+        # Record newly auto-loaded parts/subassemblies before closing the parent.
+        track_new_model_documents(app, initial_paths, {target}, model_docs_to_close, cleanup)
+        try:
+            if opened_document and document_identity_verified and model_doc is not None and document_read_only:
+                title = document_title(model_doc)
+                if title and can_close_document_by_title(app, title, target):
+                    app.CloseDoc(title)
+                    cleanup["document_closed_by_script"] = find_open_doc(app, target) is None
+        except Exception:  # noqa: BLE001
+            pass
+        close_new_model_references(app, model_docs_to_close, cleanup)
+        if previous_title:
+            try:
+                app.ActivateDoc3(previous_title, False, 0, _byref_int())
+            except Exception:  # noqa: BLE001
+                pass
+
+    if report is None:
+        raise RuntimeError("No native model snapshot report was produced")
+    report["cleanup"] = cleanup
+    model_hash_after = file_sha256(target)
+    report["document"]["file_sha256_after"] = model_hash_after
+    report["document"]["source_file_unchanged_during_snapshot"] = (
+        report["document"]["file_sha256_before"] is not None
+        and report["document"]["file_sha256_before"] == model_hash_after
+    )
+    return report
+
+
+def model_partial_reasons(report: dict, document: dict) -> list[str]:
+    """Return safe completeness codes for a standalone model snapshot."""
+    reasons = []
+    allowed_property_statuses = ("api_returned_values", "api_returned_empty")
+    invalid_statuses = {"api_error", "partial_api_error", "api_returned_none",
+                        "unexpected_result_type", "truncated", "first_feature_api_error",
+                        "manager_unavailable", "count_api_error"}
+    if document.get("opened_read_only") is not True:
+        reasons.append("document_read_only")
+    if document.get("source_file_unchanged_during_snapshot") is not True:
+        reasons.append("source_integrity_check")
+    if document.get("configuration_catalog_status") not in (
+            "api_returned_values", "api_returned_empty"):
+        reasons.append("configuration_catalog_status")
+    if any(scope.get("status") not in allowed_property_statuses
+           for scope in document.get("property_scopes", [])):
+        reasons.append("model_property_status")
+    feature_tree = document.get("feature_tree", {})
+    if feature_tree.get("status") not in allowed_property_statuses:
+        reasons.append("feature_tree_status")
+    equations = document.get("equations", {})
+    if equations.get("status") in invalid_statuses:
+        reasons.append("equation_status")
+    if document.get("type") == "assembly":
+        structure = document.get("assembly_structure", {})
+        if structure.get("status") not in ("api_returned_values", "api_returned_empty"):
+            reasons.append("assembly_component_status")
+        if any(component.get("model_id") is None or component.get("file_exists") is not True
+               for component in structure.get("components", [])):
+            reasons.append("assembly_component_reference_status")
+    errors = report.get("extraction_errors", [])
+    if errors:
+        reasons.append(f"api_errors={error_occurrences(errors)}")
+    truncations = report.get("truncations", [])
+    if truncations:
+        reasons.append(f"truncations={len(truncations)}")
+    cleanup = report.get("cleanup", {})
+    if not cleanup.get("document_closed_by_script"):
+        reasons.append("document_cleanup")
+    if cleanup.get("new_references_left_open", 0):
+        reasons.append(f"reference_cleanup={cleanup['new_references_left_open']}")
+    return reasons
+
+
 def partial_reasons(report: dict) -> list[str]:
     """Return non-sensitive reason codes only; never expose extracted values or names."""
+    model_document = report.get("document")
+    if isinstance(model_document, dict):
+        return model_partial_reasons(report, model_document)
     drawing = report.get("drawing", {})
     views = drawing.get("views", [])
     model_reports = report.get("direct_model_references", [])
@@ -1719,9 +2198,23 @@ def partial_reasons(report: dict) -> list[str]:
     if any(scope.get("status") not in allowed_property_statuses
            for model in inspected_models for scope in model.get("property_scopes", [])):
         reasons.append("model_property_status")
+    if any("configuration_catalog_status" in model
+           and model.get("configuration_catalog_status") not in (
+               "api_returned_values", "api_returned_empty")
+           for model in inspected_models):
+        reasons.append("model_configuration_status")
     if any(model.get("feature_tree", {}).get("status") not in allowed_property_statuses
            for model in inspected_models):
         reasons.append("feature_tree_status")
+    for model in inspected_models:
+        if model.get("extension") != ".sldasm":
+            continue
+        structure = model.get("assembly_structure", {})
+        if structure.get("status") not in ("api_returned_values", "api_returned_empty"):
+            reasons.append("assembly_component_status")
+        if any(component.get("model_id") is None or component.get("file_exists") is not True
+               for component in structure.get("components", [])):
+            reasons.append("assembly_component_reference_status")
     errors = report.get("extraction_errors", [])
     if errors:
         reasons.append(f"api_errors={error_occurrences(errors)}")
@@ -1743,6 +2236,8 @@ def partial_reasons(report: dict) -> list[str]:
 def safe_partial_diagnostics(report: dict) -> str:
     """Add safe status/API summaries without property values or exact scope labels."""
     reasons = partial_reasons(report)
+    if isinstance(report.get("document"), dict):
+        return "; ".join(reasons) if reasons else "none"
     drawing = report.get("drawing", {})
     views = drawing.get("views", [])
     drawing_properties = drawing.get("property_scopes", [])
@@ -1830,7 +2325,8 @@ def safe_partial_diagnostics(report: dict) -> str:
         error_kinds = Counter()
         safe_token = re.compile(r"[A-Za-z0-9_:/]+")
         safe_sections = {"views", "sheets", "references", "features", "equations",
-                         "drawing", "models", "properties", "sheet_properties"}
+                         "drawing", "models", "properties", "sheet_properties",
+                         "configurations", "assembly_components"}
         for error in errors:
             member = error.get("api_member")
             exception_type = error.get("exception_type")
@@ -1886,6 +2382,28 @@ def safe_partial_diagnostics(report: dict) -> str:
 
 
 def summarize(report: dict) -> tuple[bool, dict]:
+    model_document = report.get("document")
+    if isinstance(model_document, dict):
+        feature_tree = model_document.get("feature_tree", {})
+        equations = model_document.get("equations", {})
+        structure = model_document.get("assembly_structure", {})
+        components = structure.get("components", []) if isinstance(structure, dict) else []
+        cleanup = report.get("cleanup", {})
+        counts = {
+            "document_type": model_document.get("type", "unknown"),
+            "configurations": len(model_document.get("configurations_reported", [])),
+            "features": len(feature_tree.get("features", [])),
+            "equations": len(equations.get("equations", [])),
+            "properties": sum(len(scope.get("properties", []))
+                              for scope in model_document.get("property_scopes", [])),
+            "component_occurrences": len(components),
+            "unique_component_model_references": structure.get("unique_model_reference_count", 0),
+            "document_closed_by_script": cleanup.get("document_closed_by_script", False),
+            "new_references_closed_read_only": cleanup.get("new_references_closed_read_only", 0),
+            "new_references_left_open": cleanup.get("new_references_left_open", 0),
+        }
+        return bool(partial_reasons(report)), counts
+
     views = report["drawing"].get("views", [])
     dimensions = sum(len(view.get("dimensions", [])) for view in views)
     notes = sum(len(view.get("notes", [])) for view in views)
@@ -1904,6 +2422,7 @@ def summarize(report: dict) -> tuple[bool, dict]:
                       for scope in model.get("property_scopes", []))
     cleanup = report.get("cleanup", {})
     counts = {"sheets": report["drawing"].get("sheet_count", 0),
+              "document_closed_by_script": cleanup.get("drawing_closed_by_script", False),
               "views": len(views), "dimensions": dimensions, "notes": notes,
               "annotations": annotations, "unique_model_references": len(model_reports),
               "models_inspected_read_only": len(inspected_models),
@@ -1914,13 +2433,21 @@ def summarize(report: dict) -> tuple[bool, dict]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Read-only local snapshot of one SolidWorks drawing")
-    parser.add_argument("drawing_path", help="One existing .slddrw file; no folder scan is performed")
+    parser = argparse.ArgumentParser(
+        description="Read-only local snapshot of one native SolidWorks file"
+    )
+    parser.add_argument(
+        "document_path",
+        help="One existing .slddrw, .sldprt or .sldasm file; no folder scan is performed",
+    )
     args = parser.parse_args()
-    target = os.path.abspath(args.drawing_path)
-    if not os.path.isfile(target) or Path(target).suffix.lower() != ".slddrw":
-        print("SNAPSHOT_ERROR: one existing .slddrw file is required; nothing was opened.")
+    target = os.path.abspath(args.document_path)
+    extension = Path(target).suffix.lower()
+    supported = {".slddrw": "drawing", ".sldprt": "part", ".sldasm": "assembly"}
+    if not os.path.isfile(target) or extension not in supported:
+        print("SNAPSHOT_ERROR: one existing .slddrw, .sldprt or .sldasm file is required; nothing was opened.")
         return 2
+    document_kind = supported[extension]
     try:
         load_sidecar()
     except Exception as exc:  # noqa: BLE001
@@ -1930,10 +2457,11 @@ def main() -> int:
     executor = ComExecutor("alice-solidworks-local-snapshot")
     try:
         executor.start()
-        report = executor.run(lambda: inspect_drawing(target), timeout=180)
+        inspector = inspect_drawing if document_kind == "drawing" else inspect_native_model_file
+        report = executor.run(lambda: inspector(target), timeout=300)
     except Exception as exc:  # noqa: BLE001
         print(f"SNAPSHOT_ERROR: {type(exc).__name__}; no source document was saved.")
-        print("If the drawing or a reference remains open, close it without saving.")
+        print("If a document or reference remains open, close it without saving.")
         return 3
     finally:
         executor.stop()
@@ -1942,28 +2470,54 @@ def main() -> int:
     if not local_app_data:
         print("SNAPSHOT_ERROR: LOCALAPPDATA is not set; no report was written.")
         return 4
-    output_dir = Path(local_app_data) / "AliceSolidWorksPilot" / "snapshots"
+    root_output_dir = Path(local_app_data) / "AliceSolidWorksPilot"
+    snapshot_dir = root_output_dir / "snapshots"
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    output_path = output_dir / f"snapshot-{report['drawing']['source_id']}-{timestamp}.json"
+    source_document = report["drawing"] if document_kind == "drawing" else report["document"]
+    source_id = source_document["source_id"]
+    output_path = snapshot_dir / f"snapshot-{document_kind}-{source_id}-{timestamp}.json"
     try:
-        output_dir.mkdir(parents=True, exist_ok=True)
+        snapshot_dir.mkdir(parents=True, exist_ok=True)
         output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError as exc:
-        print(f"SNAPSHOT_ERROR: local report could not be written ({type(exc).__name__}).")
+        print(f"SNAPSHOT_ERROR: local snapshot could not be written ({type(exc).__name__}).")
         return 5
+
+    try:
+        from audit_solidworks import write_audit_files
+        _, _, audit_report = write_audit_files(report, root_output_dir / "audits", timestamp)
+    except Exception as exc:  # noqa: BLE001 — the raw snapshot remains available locally.
+        print(f"SNAPSHOT_PARTIAL: deterministic report could not be written ({type(exc).__name__}).")
+        print("The local snapshot was saved; no remote service was contacted.")
+        return 6
 
     partial, counts = summarize(report)
     print("SNAPSHOT_PARTIAL" if partial else "SNAPSHOT_WRITTEN")
-    print("Read-only drawing: True; " + "; ".join(f"{key}: {value}" for key, value in counts.items()))
-    print("Local JSON saved under %LOCALAPPDATA%\\AliceSolidWorksPilot\\snapshots.")
-    print("It contains business names, dimensions, notes and properties. Do not upload or send it.")
-    print("Visual review is still required; the snapshot makes no visual verdicts or training labels.")
-    if counts["new_references_left_open"]:
-        print("A model reference remains open or its close state could not be verified. Do not save it.")
+    print(f"Document type: {document_kind}; read-only requested and verified before inspection.")
+    print("; ".join(f"{key}: {value}" for key, value in counts.items()))
+    print("Local snapshot JSON saved under %LOCALAPPDATA%\\AliceSolidWorksPilot\\snapshots.")
+    print("A deterministic JSON + Markdown review report was saved under %LOCALAPPDATA%\\AliceSolidWorksPilot\\audits.")
+    print("These files contain business names, dimensions, notes and properties. Do not upload or send them.")
+    print("The audit is local and deterministic; it does not call Ollama, a cloud model, a PDF reader or a remote service.")
+    print("Visual, standards and engineering review remain human tasks; a candidate or empty report is not a verdict.")
+    if counts.get("document_closed_by_script") is False:
+        print("The selected document remains open or its close state could not be verified. Do not save it.")
+    if counts.get("new_references_left_open", 0):
+        print("A new model reference remains open or its close state could not be verified. Do not save it.")
     if partial:
         print("Partial categories (safe diagnostics): " + safe_partial_diagnostics(report))
-        print("Share only this line and the aggregate counters; never share the JSON.")
+        print("Share only this line and aggregate counters, if needed; never share the JSON or Markdown report.")
+    candidate_count = sum(
+        1 for finding in audit_report.get("findings", [])
+        if finding.get("status") == "candidat_a_confirmer"
+    )
+    print(f"Audit report: {len(audit_report.get('controls', []))} control families; {candidate_count} candidate(s) require human review.")
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+0
 
 
 if __name__ == "__main__":

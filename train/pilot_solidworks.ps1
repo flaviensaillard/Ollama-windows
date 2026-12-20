@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $pythonScript -PathType Leaf) -or
 
 if ([string]::IsNullOrWhiteSpace($DrawingPath)) {
     if ($Snapshot) {
-        $DrawingPath = Read-Host "Chemin complet du .slddrw (ou nom seul si le fichier est dans le dossier courant)"
+        $DrawingPath = Read-Host "Chemin complet d'un .slddrw, .sldprt ou .sldasm (ou nom seul si le fichier est dans le dossier courant)"
     } else {
         $DrawingPath = Read-Host "Enter the full path or basename of ONE .slddrw file"
     }
@@ -29,16 +29,30 @@ if ([string]::IsNullOrWhiteSpace($DrawingPath)) {
 $DrawingPath = $DrawingPath.Trim().Trim('"')
 if (-not [string]::IsNullOrWhiteSpace($DrawingPath) -and
     [System.IO.Path]::GetExtension($DrawingPath) -eq "") {
-    # Explorer often hides known extensions; accept the typed basename.
-    $withDrawingExtension = $DrawingPath + ".slddrw"
-    if (Test-Path -LiteralPath $withDrawingExtension -PathType Leaf) {
-        $DrawingPath = $withDrawingExtension
+    # Explorer may hide extensions. Snapshot mode accepts a basename only when
+    # exactly one native SolidWorks extension resolves in the current directory.
+    $extensions = if ($Snapshot) { @(".slddrw", ".sldprt", ".sldasm") } else { @(".slddrw") }
+    $candidateMatches = @($extensions | ForEach-Object {
+        $candidate = $DrawingPath + $_
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidate }
+    })
+    if ($candidateMatches.Count -eq 1) {
+        $DrawingPath = $candidateMatches[0]
+    } elseif ($candidateMatches.Count -gt 1) {
+        Write-Error "Plusieurs fichiers SolidWorks correspondent a ce nom. Precise l'extension; rien n'a ete ouvert."
+        exit 2
     }
 }
+$documentExtension = [System.IO.Path]::GetExtension($DrawingPath).ToLowerInvariant()
+$allowedExtensions = if ($Snapshot) { @(".slddrw", ".sldprt", ".sldasm") } else { @(".slddrw") }
 if ([string]::IsNullOrWhiteSpace($DrawingPath) -or
-    [System.IO.Path]::GetExtension($DrawingPath).ToLowerInvariant() -ne ".slddrw" -or
+    $documentExtension -notin $allowedExtensions -or
     -not (Test-Path -LiteralPath $DrawingPath -PathType Leaf)) {
-    Write-Error "Fichier .slddrw introuvable. Rien n'a ete ouvert."
+    if ($Snapshot) {
+        Write-Error "Fichier natif .slddrw, .sldprt ou .sldasm introuvable. Rien n'a ete ouvert."
+    } else {
+        Write-Error "Fichier .slddrw introuvable. Rien n'a ete ouvert."
+    }
     exit 2
 }
 $DrawingPath = [System.IO.Path]::GetFullPath($DrawingPath)
