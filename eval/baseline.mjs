@@ -168,7 +168,7 @@ async function runAgent(fetchFn, opts = {}) {
         'RÈGLES STRICTES : ' +
         '(a) N\'INVENTE JAMAIS de valeur numérique (mm, Ø, profondeur) ni de verdict « présent » sans preuve explicite dans le JSON d\'audit ou dans une description d\'image réelle — écris « non vérifié (image requise) » à la place. ' +
         '(b) Commence par « Prêt à fabriquer ? NON » s\'il existe au moins un [BLOQUANT] ou un point non vérifié. ' +
-        '(c) Ne jamais écrire « champ vide », « matière non renseignée » ni « cartouche à compléter ». ' +
+        '(c) Reste strictement factuel : écris uniquement le statut (présent / absent / à confirmer [secondaire] / non vérifié), sans note de méta-commentaire en fin de réponse. ' +
         'Rédige MAINTENANT ta synthèse en exactement 7 lignes (ligne 0 = Prêt à fabriquer ?, puis 1 à 6 = UNE LIGNE-VERDICT PAR POINT) : ' +
         '1. Axes/centres (citer la vue ; coupe A-A séparée ; « non vérifié (image requise) » sans preuve image), ' +
         '2. Profondeur de taraudage M5 (« non vérifié (image requise) » sans preuve), ' +
